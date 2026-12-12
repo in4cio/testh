@@ -66,6 +66,34 @@ Estimators marked SE also fill `th_result.se`.
 The process-based interface below (`proc.h`, `gen.h`, `est.h`) is still
 available and is what the array interface is built on.
 
+# Python
+
+The `testh` Python package wraps the same C core (`testh.h`), so the same
+seed gives the same series in C and in Python.
+
+```
+pip install .            # from a clone; builds the C library and the bindings
+```
+
+```python
+import testh
+
+x = testh.generate("davies-harte", h=0.8, n=4096, seed=42)    # NumPy array
+for name in testh.estimators():
+    try:
+        r = testh.estimate(name, x)
+        print(f"{name:14s} H = {r.h:.3f}  SE = {r.se:.3f}")
+    except (ValueError, RuntimeError) as err:
+        print(f"{name:14s} {err}")
+```
+
+`testh.generate (method, h, n, signal="fgn"|"fbm", seed=..., ...)` returns a
+NumPy array, and `testh.estimate (method, x, signal=..., ...)` returns
+`Estimate(h, se)`, where `se` is NaN for estimators that do not give one.
+Invalid arguments raise `ValueError`. `mle` costs O(n^2) per likelihood
+evaluation (about 0.4 s at n = 4096, minutes at n = 65536). The C core keeps global state, so calls
+must not run concurrently from several threads.
+
 # Minimal Working Example
 
 Below is a minimal working example showing a *fractional Brownian motion* (fBm) process being generated with a pre-defined target Hurst parameter, which is then transformed to a *fractional Gaussian noise* (fGn) process. Afterwards, the aggregate processes that are needed by the procedure to estimate the Hurst parameter are computed and finally the Variance Time (VT) method is called upon.
