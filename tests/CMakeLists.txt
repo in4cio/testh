@@ -29,11 +29,21 @@ foreach(id 2 3)
   add_test(NAME gen_${name}_variance COMMAND test_generator ${id} variance)
 endforeach()
 
-# Lengths that are not powers of two (Davies-Harte embeds in a larger circulant)
+# Lengths that are not powers of two (both FFT generators work on a larger
+# power-of-two length and return the first N values)
 foreach(n 1000 3001)
   foreach(check variance acf fbm)
     add_test(NAME gen_DaviesHarte_${check}_N${n} COMMAND test_generator 6 ${check} ${n})
   endforeach()
+endforeach()
+# Paxson is approximate and periodic: below about 2^12 points its ACF falls
+# short of fGn (0.24 against 0.27 at lag 1, N = 1024), so the ACF check runs
+# only at 3001 (embedded in 4096).
+foreach(check variance fbm)
+  add_test(NAME gen_Paxson_${check}_N1000 COMMAND test_generator 5 ${check} 1000)
+endforeach()
+foreach(check variance acf fbm)
+  add_test(NAME gen_Paxson_${check}_N3001 COMMAND test_generator 5 ${check} 3001)
 endforeach()
 
 # Estimator ids (include/est.h): 1 R/S, 2 VT, 3 AMT, 4 EBP, 5 HEAF,

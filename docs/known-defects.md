@@ -13,8 +13,8 @@ result at fixed seeds before any fix, for before/after comparisons
 
 | Generator | Defect | Test |
 | --- | --- | --- |
-| Paxson | output not normalised; correct only for N a power of 2; Nyquist bin not real; buffers leaked | `gen_Paxson_variance` |
 | fBm-SGA | produces NaN for H < 0.5 instead of rejecting it (the method only covers persistent H) | none yet |
+| Paxson | method limit, not a bug: the synthesis is periodic, so below about 2^12 points the ACF falls short of fGn (0.24 against 0.27 at lag 1, N = 1024) | none |
 | Aggregated renewals | first draw uses Pareto shape H, later draws 3 - 2H; durations truncated to int | none yet |
 
 ## Estimators

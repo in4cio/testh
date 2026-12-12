@@ -5,8 +5,6 @@
 # entry must be removed from this list in the same pull request.
 # Each entry names the defect; see docs/known-defects.md.
 set(TESTH_KNOWN_FAILURES
-  # Paxson does not normalise its output to unit variance.
-  gen_Paxson_variance
   # Uncorrected R/S is biased upwards for anti-persistent series
   # (no Anis-Lloyd correction).
   est_RS_H0.3
