@@ -12,8 +12,6 @@ set(TESTH_KNOWN_FAILURES
   # feeds fBm values back into the fGn recursion.
   gen_Hosking_fbm
   gen_3SPG_fbm
-  # Paxson does not normalise its output to unit variance.
-  gen_Paxson_variance
   # Uncorrected R/S is biased upwards for anti-persistent series
   # (no Anis-Lloyd correction).
   est_RS_H0.3

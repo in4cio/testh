@@ -886,60 +886,81 @@ proc_Process* gen_Paxson (
 	double 	h,
 	tosig 	sig)
 {
-
-	if (N <= 0 || (sig != TestH_fGn && sig != TestH_fBm) || 
+	/*
+	 * Approximate fGn by spectral synthesis (Paxson, 1997). Paxson's
+	 * approximation of the fGn spectral density f is sampled at the Fourier
+	 * frequencies of M, the smallest power of two >= N; each coefficient gets
+	 * a complex Gaussian with variance f, the vector is made Hermitian (the
+	 * Nyquist term real), and its FFT gives a real series of length M whose
+	 * first N values are returned. The series is divided by its theoretical
+	 * standard deviation, 4 sum_{0<k<M/2} f_k + f_{M/2}, so it has unit
+	 * variance like the exact generators.
+	 */
+	if (N <= 0 || (sig != TestH_fGn && sig != TestH_fBm) ||
 		io_CheckH (h) == ERR)
-	    io_PrintErr (ERR, "invalid parameters in" 
+	    io_PrintErr (ERR, "invalid parameters in"
 	    	" gen_Paxson");
 
 	clock_t c;
 	util_TimeIt (&c);
 	gen_PrintHeader (TestH_Pax);
 
-	int 	p;
-	long 	halfn;
-	double 	aux;
+	long 	p, M = 2, halfn;
+	double 	aux, var;
 	Paxson_VEC *a_re, *a_im;
 
-	halfn = N / 2;
+	while (M < N)
+		M *= 2;
+	halfn = M / 2;
 
 	double *pow_spec = (double*) util_MemMalloc ((halfn+1) * sizeof (double));
 	double *points 	 = (double*) util_MemMalloc (N * sizeof (double));
 
-	/* approximate spectral density */
-	Paxson_fGn_Spectrum (pow_spec, halfn, h);
+	/* approximate spectral density at lambda_k = 2 pi k / M, k = 1..M/2 */
+	Paxson_fGn_Spectrum (pow_spec, (int) halfn, h);
 
-	a_re = Paxson_VGet (N);
-	a_im = Paxson_VGet (N);
+	a_re = Paxson_VGet ((unsigned int) M);
+	a_im = Paxson_VGet ((unsigned int) M);
 	a_re->ve[0] = 0;
 	a_im->ve[0] = 0;
-	for(p=1; p<=halfn; p++) {
+	for(p=1; p<halfn; p++) {
 		aux = sqrt (pow_spec[p]);
 		a_re->ve[p] = aux * dist_GaussBoxMuller ();
 		a_im->ve[p] = aux * dist_GaussBoxMuller ();
 	}
-	for(p=halfn+1; p<N; p++) {
-		a_re->ve[p] =  a_re->ve[N-p];
-		a_im->ve[p] = -a_im->ve[N-p];
+	/* the Nyquist coefficient must be real for the output to be real */
+	a_re->ve[halfn] = sqrt (pow_spec[halfn]) * dist_GaussBoxMuller ();
+	a_im->ve[halfn] = 0;
+	for(p=halfn+1; p<M; p++) {
+		a_re->ve[p] =  a_re->ve[M-p];
+		a_im->ve[p] = -a_im->ve[M-p];
 	}
 
 	/* real part of Fourier transform of a_re + i a_im gives sample path */
 	Paxson_FastFourierTransform (a_re, a_im);
 
-	points[0] = a_re->ve[0];
+	var = pow_spec[halfn];
+	for (p=1; p<halfn; p++)
+		var += 4.0 * pow_spec[p];
+	aux = 1.0 / sqrt (var);
+
+	points[0] = a_re->ve[0] * aux;
 	for(p=1; p<N; p++) {
-		points[p] = a_re->ve[p];
+		points[p] = a_re->ve[p] * aux;
 		if (sig == TestH_fBm)
 			points[p] += points[p-1];
 	}
 
 	proc_Process *pr = proc_CreateProcess ("Paxson", points, NULL, N, sig);
 
-	long int mem = sizeof (pow_spec) * (halfn+1) +
-				sizeof (points) * N;
+	long int mem = sizeof (double) * ((halfn+1) + N + 2 * M);
 	util_MemWr (mem);
 	util_MemFree (pow_spec);
 	util_MemFree (points);
+	util_MemFree (a_re->ve);
+	util_MemFree (a_re);
+	util_MemFree (a_im->ve);
+	util_MemFree (a_im);
 	util_TimeWr (&c);
 	return pr;
 }
