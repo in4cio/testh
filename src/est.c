@@ -299,110 +299,109 @@ double est_AbsoluteMomentsTime (
 }
 
 
-static double est_CrossingLines (
-	double 	delta,
-	int 	k)
-{
-	return (double) delta * pow (2, k);
-}
-
 double est_EmbeddedBranchingProcess (
 	proc_Process 	*pr,
 	int 			K)
 {
-	if (pr->points == NULL || proc_CheckPoints (pr->points) == ERR)
+	/*
+	 * Embedded branching process / crossing tree estimator (Jones and Shen,
+	 * 2004). Work on the fBm path B. For a base size delta and levels
+	 * k = 0..K-1, a level-k crossing ends when B first moves a distance
+	 * delta 2^k away from the grid point where the previous one ended. Each
+	 * level-k crossing contains on average 2^(1/H) level-(k-1) crossings, so
+	 * with N_k the number of level-k crossings,
+	 *     H = log 2 / log (sum N_{k-1} / sum N_k)
+	 * over the levels used. delta is the standard deviation of the
+	 * increments. A sampled path overshoots the grid at small sizes, which
+	 * biases the ratio down (for Brownian motion the level ratios are 2.9,
+	 * 3.1, 3.3, 3.6, 3.7 for sizes 2 to 16 delta, against 4 in theory), so
+	 * only crossings of size >= 16 delta enter the numerator, and levels with
+	 * fewer than 10 crossings are left out of the denominator. The estimator
+	 * therefore needs long series, especially for small H.
+	 */
+	if (pr == NULL || pr->points == NULL ||
+		proc_CheckPoints (pr->points) == ERR || K < 6)
 		io_PrintErr (ERR, "invalid parameters in"
 			" est_EmbeddedBranchingProcess");
-	
+
 	clock_t c;
 	util_TimeIt (&c);
 	est_Init (pr, TestH_EBP, OFF, -1);
- 
-	int p, k;
-	int *crossings;
-	double line, lastLineCrossed;
-	// double delta;
-	double *crossingLines;
 
-	proc_Points *fGmPoints = pr->points;
+	proc_Points *pts = pr->points;
+	long n = (long) pts->size, t;
+	int k;
+	double *path = (double*) util_MemMalloc (n * sizeof (double));
+	double inc_sd = 0.0, inc_mean = 0.0;
 
-	if (pr->points->typeOfSignal == TestH_fGn) {
-		 //delta = pr->points->stdDev;
-		 //fGmPoints = proc_fractionalBrownianMotion (pr->points);
-		// not supposed to be commented
-	}
-	else if (pr->points->typeOfSignal == TestH_fBm) {
-		proc_Points* fGnPoints = NULL; // = proc_fractionalGaussianNoise (pr->points);
-		// not supposed to be commented
-		// delta = fGnPoints->stdDev;
-		util_MemFree (fGnPoints);
-	}
-
-	stat_StdDeviation (fGmPoints);
-
-	lastLineCrossed = DBL_MAX;
-	crossings = (int*) util_MemCalloc (K, sizeof (int));
-	crossingLines = (double*) util_MemMalloc (K * sizeof (double));
-
-	for (k=1; k<=K; k++) {
-		crossingLines[k-1] = est_CrossingLines(2, k);
-		fprintf (stdout, "line %d: %lf\n", k, crossingLines[k-1]);
+	if (pts->typeOfSignal == TestH_fGn) {
+		path[0] = pts->points[0];
+		for (t=1; t<n; t++)
+			path[t] = path[t-1] + pts->points[t];
+		for (t=0; t<n; t++)
+			inc_mean += pts->points[t];
+		inc_mean /= n;
+		for (t=0; t<n; t++)
+			inc_sd += (pts->points[t] - inc_mean) * (pts->points[t] - inc_mean);
+		inc_sd = sqrt (inc_sd / n);
+	} else {
+		for (t=0; t<n; t++)
+			path[t] = pts->points[t];
+		for (t=1; t<n; t++)
+			inc_mean += path[t] - path[t-1];
+		inc_mean /= (n - 1);
+		for (t=1; t<n; t++) {
+			double d = path[t] - path[t-1] - inc_mean;
+			inc_sd += d * d;
+		}
+		inc_sd = sqrt (inc_sd / (n - 1));
 	}
 
-	fprintf (stdout, "\n");
-	for (p=1; p<fGmPoints->size; p++) {
-		for (k=1; k<=K; k++) {
-			line = crossingLines[k-1];
-			if (((fGmPoints->points[p-1] <= line &&
-					fGmPoints->points[p] >= line) ||
-				(fGmPoints->points[p-1] >= line &&
-					fGmPoints->points[p] <= line)) &&
-				line != lastLineCrossed) {
-					
-					//fprintf (stdout, "point %d crossed line %lf: %lf --> %lf\n",
-					//	p, line, fGmPoints->points[p-1], fGmPoints->points[p]);
-	
-				lastLineCrossed = line;
-				crossings[k]++;
-				break;
+	if (!(inc_sd > 0.0))
+		io_PrintErr (ERR, "constant series in"
+			" est_EmbeddedBranchingProcess");
+
+	long *crossings = (long*) util_MemCalloc (K, sizeof (long));
+	for (k=0; k<K; k++) {
+		double d = inc_sd * ldexp (1.0, k);
+		double g = path[0];
+		for (t=1; t<n; t++) {
+			double dist = path[t] - g;
+			if (fabs (dist) >= d) {
+				long steps = (long) floor (fabs (dist) / d);
+				crossings[k] += steps;
+				g += (dist > 0 ? 1.0 : -1.0) * steps * d;
 			}
 		}
+		if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF)
+			fprintf (stdout, " level %2d\tsize %10.4lf\tcrossings %ld\n",
+				k, d, crossings[k]);
 	}
 
-	fprintf (stdout, "\n");
-	int cardinalitySum = 0;
-	double uk, u = 0.0;
-	double *x, *y;
-	
-	x = (double*) util_MemMalloc (K * sizeof (double));
-	y = (double*) util_MemMalloc (K * sizeof (double));
-
-	for (k=0; k<K; k++) {
-		if (k < K - 1)
-			uk = (double) crossings[k] / crossings[k+1];
-		else
-			uk = (double) crossings[k] / crossings[k];
-		fprintf (stdout, "u_%d: %lf = %d / %d\n",
-			k+1, uk, crossings[k], crossings[k+1]);
-		
-		u += (double) crossings[k] * uk;
-		cardinalitySum += crossings[0];
-		if(crossings[k-1] != 0) 
-		x[k] = crossings[k] / crossings[k-1];
-		y[k] = pow (2, k + 1);
+	double num = 0.0, den = 0.0;
+	for (k=5; k<K; k++) {
+		if (crossings[k] < 10)
+			break;
+		num += (double) crossings[k-1];
+		den += (double) crossings[k];
 	}
 
-	u /= cardinalitySum;
-	fprintf (stdout, "\n H = log (2) / log (%lf) = %lf\n",
-		u, log (2) / log (u));
+	double H = NAN;
+	if (den > 0.0 && num > den)
+		H = log (2.0) / log (num / den);
+	else
+		io_PrintError (ERR, "too few crossings in"
+			" est_EmbeddedBranchingProcess");
 
-	reg_LeastSquareMeans (y, x, K, ON);
-	double Rsquared = reg_CoefficientOfDetermination (y, x, K);
-	dist_F (Rsquared, K);
-	
+	if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+		fprintf (stdout, "   H: log 2 / log (%.4lf)\t= %.6lf\n",
+			den > 0.0 ? num / den : NAN, H);
+
+	util_MemWr ((long) (sizeof (double) * n + sizeof (long) * K));
+	util_MemFree (path);
+	util_MemFree (crossings);
 	util_TimeWr (&c);
-
-	return log (2) / log (u);
+	return H;
 }
 
 

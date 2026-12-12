@@ -21,8 +21,8 @@ result at fixed seeds before any fix, for before/after comparisons
 
 | Estimator | Defect | Test |
 | --- | --- | --- |
+| EBP | method limit: needs long series (N >= 2^16 for H = 0.5; NaN for H = 0.3 at 2^16) | `est_EBP_H0.3` |
 | R/S | no Anis-Lloyd correction (method bias for H < 0.5) | `est_RS_H0.3` |
-| EBP | out-of-bounds `crossings[]`, fixed crossing levels, integer division | `est_EBP_*` |
 | Higuchi | O(N^2) prefix sums; leaks | none yet |
 | Periodogram | fit band hard-coded to the lowest 2% of frequencies; N must be a power of 2 | none yet |
 
