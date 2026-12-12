@@ -143,9 +143,9 @@ double spec_FgnDensity (double lambda, double h)
 		* (1.0 - cos (lambda)) * s;
 }
 
-/* Brent-free golden-section minimisation on [a, b]; f is unimodal here
- * in practice, and a final 1e-6 tolerance is far below any SE. */
-static double spec_Minimise (double (*f) (double, void *), void *p,
+/* Golden-section minimisation on [a, b]; f is unimodal here in
+ * practice, and a final 1e-7 tolerance is far below any SE. */
+double spec_Minimise (double (*f) (double, void *), void *p,
 	double a, double b)
 {
 	const double g = 0.5 * (sqrt (5.0) - 1.0);

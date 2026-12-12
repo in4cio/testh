@@ -3,6 +3,9 @@
 #include "../src/gauss.h"
 #include "rng.h"
 #include "stat.h"
+#include "testh.h"
+
+#include <stdlib.h>
 
 #define N 300
 
@@ -43,6 +46,54 @@ int main (void)
 	acov[0] = 1.0; acov[1] = 0.9; acov[2] = -0.9;
 	CHECK (gauss_Cholesky (acov, 3, a) == GAUSS_NOTPD);
 	CHECK (gauss_Levinson (acov, 3, a) == GAUSS_NOTPD);
+
+	/* profile log-likelihood against a dense computation:
+	 * -(n/2) log(x' C^-1 x / n) - (1/2) log det C */
+	{
+		enum { M = 40 };
+		static double C[M][M], Lc[M][M], z[M], xx[M];
+		int r, c, q;
+		for (k=0; k<M; k++)
+			acov[k] = stat_Covariance (k, 0.3);
+		rng_Seed (5);
+		gauss_Levinson (acov, M, xx);
+		for (r=0; r<M; r++)
+			for (c=0; c<M; c++)
+				C[r][c] = acov[abs (r - c)];
+		double logdet = 0.0;
+		for (r=0; r<M; r++) {
+			for (c=0; c<=r; c++) {
+				double s = C[r][c];
+				for (q=0; q<c; q++)
+					s -= Lc[r][q] * Lc[c][q];
+				Lc[r][c] = r == c ? sqrt (s) : s / Lc[c][c];
+			}
+			logdet += 2.0 * log (Lc[r][r]);
+		}
+		double S = 0.0;
+		for (r=0; r<M; r++) {
+			double s = xx[r];
+			for (q=0; q<r; q++)
+				s -= Lc[r][q] * z[q];
+			z[r] = s / Lc[r][r];
+			S += z[r] * z[r];
+		}
+		CHECK_NEAR (gauss_ProfileLogLik (acov, xx, M),
+			-0.5 * M * log (S / M) - 0.5 * logdet, 1e-9);
+	}
+
+	/* exact MLE on exact fGn: within 4 standard errors */
+	{
+		static double xs[1000];
+		double est, se;
+		int h10;
+		for (h10=2; h10<=8; h10+=3) {
+			th_generate (TH_GEN_DAVIES_HARTE, h10 / 10.0, 1000, TH_FGN, h10, NULL, xs);
+			CHECK (gauss_FgnMle (xs, 1000, &est, &se) == GAUSS_OK);
+			CHECK (se > 0.01 && se < 0.04);
+			CHECK_NEAR (est, h10 / 10.0, 4.0 * se);
+		}
+	}
 
 	CHECK (gauss_EmbedSize (1) == 2);
 	CHECK (gauss_EmbedSize (2) == 2);

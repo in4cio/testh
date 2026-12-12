@@ -99,6 +99,7 @@ const char *th_estimator_name (th_estimator e)
 		case TH_EST_LOCAL_WHITTLE: return "local-whittle";
 		case TH_EST_GPH:         return "gph";
 		case TH_EST_WAVELET:     return "wavelet";
+		case TH_EST_MLE:         return "mle";
 	}
 	return NULL;
 }
@@ -288,6 +289,15 @@ static th_status th_EstimateSpectral (th_estimator e, const double *x,
 		y = buf;
 	}
 	int rc;
+	if (e == TH_EST_MLE) {
+		rc = gauss_FgnMle (y, n, &h, &se);
+		free (buf);
+		if (rc == GAUSS_NOMEM) return TH_ENOMEM;
+		if (rc != GAUSS_OK || !isfinite (h)) return TH_EFAILED;
+		res->h = h;
+		res->se = se;
+		return TH_OK;
+	}
 	if (e == TH_EST_WHITTLE)
 		rc = spec_Whittle (y, n, &h, &se);
 	else if (e == TH_EST_LOCAL_WHITTLE)
@@ -344,8 +354,9 @@ th_status th_estimate (th_estimator e, const double *x, size_t n,
 			return TH_EINVAL;
 		return th_EstimateSpectral (e, x, n, sig, o, res);
 	}
-	if (e == TH_EST_WHITTLE || e == TH_EST_LOCAL_WHITTLE || e == TH_EST_GPH) {
-		if (e != TH_EST_WHITTLE &&
+	if (e == TH_EST_WHITTLE || e == TH_EST_LOCAL_WHITTLE || e == TH_EST_GPH ||
+		e == TH_EST_MLE) {
+		if ((e == TH_EST_LOCAL_WHITTLE || e == TH_EST_GPH) &&
 			!(o.bandwidth_exponent > 0.0 && o.bandwidth_exponent < 1.0))
 			return TH_EINVAL;
 		return th_EstimateSpectral (e, x, n, sig, o, res);

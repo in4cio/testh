@@ -64,8 +64,8 @@ int main (void)
 	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.7, 1 << 16, TH_FGN, 11, NULL, x) == TH_OK);
 	memcpy (y, x, sizeof x);
 	for (i=1; i<(1 << 16); i++) y[i] += y[i-1];
-	for (e=TH_EST_RS; e<=TH_EST_WAVELET; e++) {
-		size_t n = e == TH_EST_EBP ? (1 << 16) : N;
+	for (e=TH_EST_RS; e<=TH_EST_MLE; e++) {
+		size_t n = e == TH_EST_EBP ? (1 << 16) : e == TH_EST_MLE ? 1024 : N;
 		st = th_estimate ((th_estimator) e, x, n, TH_FGN, NULL, &r);
 		CHECK (st == TH_OK);
 		CHECK_NEAR (r.h, 0.7, 0.1);

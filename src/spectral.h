@@ -22,6 +22,9 @@ int spec_Periodogram (const double *x, size_t n, double *I, size_t *m);
 /* Spectral density of unit-variance fGn at lambda in (0, pi]. */
 double spec_FgnDensity (double lambda, double h);
 
+/* Golden-section minimiser of a unimodal f on [a, b], tolerance 1e-7. */
+double spec_Minimise (double (*f) (double, void *), void *p, double a, double b);
+
 /* Whittle estimate of H under the fGn model, with its asymptotic SE. */
 int spec_Whittle (const double *x, size_t n, double *h, double *se);
 

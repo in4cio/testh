@@ -43,6 +43,26 @@ Pass `NULL` for the options to use the defaults, or start from
 fields (number of renewal sources, aggregation scales, moment order). Input to
 `th_estimate` may be fGn (`TH_FGN`) or its path (`TH_FBM`).
 
+Methods available through `testh.h`:
+
+| Generators (`th_generator`) | Estimators (`th_estimator`) |
+| --- | --- |
+| `TH_GEN_GAUSSIAN` white noise | `TH_EST_RS` rescaled range |
+| `TH_GEN_RENEWAL` aggregated Pareto on/off renewals | `TH_EST_VT` variance-time |
+| `TH_GEN_FBM_SGA` fBm sequential generation (Inácio) | `TH_EST_AMT` absolute moments |
+| `TH_GEN_3SPG` simple self-similar generator (Inácio) | `TH_EST_EBP` embedded branching process |
+| `TH_GEN_HOSKING` exact, Durbin-Levinson | `TH_EST_HEAF` lag-1 autocorrelation |
+| `TH_GEN_PAXSON` spectral synthesis | `TH_EST_HIGUCHI` Higuchi |
+| `TH_GEN_DAVIES_HARTE` exact circulant embedding | `TH_EST_DFA` detrended fluctuation analysis |
+| `TH_GEN_CHOLESKY` exact, dense Cholesky | `TH_EST_PERIODOGRAM` periodogram slope |
+| `TH_GEN_ARFIMA` ARFIMA(1, d, 1) | `TH_EST_WHITTLE` Whittle (SE) |
+| | `TH_EST_LOCAL_WHITTLE` local Whittle (SE) |
+| | `TH_EST_GPH` Geweke-Porter-Hudak (SE) |
+| | `TH_EST_WAVELET` Abry-Veitch (SE) |
+| | `TH_EST_MLE` exact Gaussian likelihood (SE) |
+
+Estimators marked SE also fill `th_result.se`.
+
 The process-based interface below (`proc.h`, `gen.h`, `est.h`) is still
 available and is what the array interface is built on.
 
