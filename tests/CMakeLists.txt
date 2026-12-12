@@ -1,10 +1,11 @@
-foreach(t rng special generator estimator)
+foreach(t rng special generator estimator api)
   add_executable(test_${t} test_${t}.c)
   target_link_libraries(test_${t} PRIVATE testh)
 endforeach()
 
 add_test(NAME rng COMMAND test_rng)
 add_test(NAME special_functions COMMAND test_special)
+add_test(NAME api COMMAND test_api)
 
 # Generator ids (include/gen.h): 0 Gaussian, 1 AggRenewal, 2 fBm-SGA,
 # 3 3SPG, 4 Hosking, 5 Paxson, 6 Davies-Harte
@@ -72,3 +73,6 @@ include(known_failures.cmake)
 get_property(_all_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${_all_tests} PROPERTIES
   ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=print_stacktrace=1")
+# The array interface must not leak, so its test runs with leak checking on
+set_tests_properties(api PROPERTIES
+  ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1;UBSAN_OPTIONS=print_stacktrace=1")

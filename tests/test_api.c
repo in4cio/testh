@@ -1,0 +1,107 @@
+/* Tests for the array-based interface in testh.h. */
+#include "check.h"
+#include "testh.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#define N 8192
+
+static double x[1 << 16], y[1 << 16];
+
+int main (void)
+{
+	th_result r;
+	th_status st;
+	int g, e;
+	size_t i;
+
+	/* everything below must print nothing on stdout */
+	fflush (stdout);
+	FILE *cap = tmpfile ();
+	int saved = dup (fileno (stdout));
+	dup2 (fileno (cap), fileno (stdout));
+
+	/* every generator runs, is reproducible and depends on the seed */
+	for (g=TH_GEN_GAUSSIAN; g<=TH_GEN_DAVIES_HARTE; g++) {
+		CHECK (th_generate ((th_generator) g, 0.7, 4096, TH_FGN, 5, NULL, x) == TH_OK);
+		CHECK (th_generate ((th_generator) g, 0.7, 4096, TH_FGN, 5, NULL, y) == TH_OK);
+		CHECK (memcmp (x, y, 4096 * sizeof (double)) == 0);
+		CHECK (th_generate ((th_generator) g, 0.7, 4096, TH_FGN, 6, NULL, y) == TH_OK);
+		CHECK (memcmp (x, y, 4096 * sizeof (double)) != 0);
+		CHECK (th_generator_name ((th_generator) g) != NULL);
+	}
+
+	/* fBm output is the cumulative sum of fGn output */
+	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.3, 1000, TH_FGN, 9, NULL, x) == TH_OK);
+	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.3, 1000, TH_FBM, 9, NULL, y) == TH_OK);
+	for (i=1; i<1000; i++) x[i] += x[i-1];
+	for (i=0; i<1000; i++) CHECK_NEAR (x[i], y[i], 1e-9 * (1.0 + fabs (x[i])));
+
+	/* every estimator recovers H = 0.7 from exact fGn, given fGn or fBm */
+	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.7, 1 << 16, TH_FGN, 11, NULL, x) == TH_OK);
+	memcpy (y, x, sizeof x);
+	for (i=1; i<(1 << 16); i++) y[i] += y[i-1];
+	for (e=TH_EST_RS; e<=TH_EST_PERIODOGRAM; e++) {
+		size_t n = e == TH_EST_EBP ? (1 << 16) : N;
+		st = th_estimate ((th_estimator) e, x, n, TH_FGN, NULL, &r);
+		CHECK (st == TH_OK);
+		CHECK_NEAR (r.h, 0.7, 0.1);
+		double h_fgn = r.h;
+		st = th_estimate ((th_estimator) e, y, n, TH_FBM, NULL, &r);
+		CHECK (st == TH_OK);
+		if (e != TH_EST_EBP)
+			CHECK_NEAR (r.h, h_fgn, 1e-9);
+		else
+			CHECK_NEAR (r.h, 0.7, 0.1);
+		CHECK (th_estimator_name ((th_estimator) e) != NULL);
+	}
+
+	/* the periodogram uses the first power-of-two block */
+	CHECK (th_estimate (TH_EST_PERIODOGRAM, x, 5000, TH_FGN, NULL, &r) == TH_OK);
+	double h5000 = r.h;
+	CHECK (th_estimate (TH_EST_PERIODOGRAM, x, 4096, TH_FGN, NULL, &r) == TH_OK);
+	CHECK (r.h == h5000);
+
+	/* errors are returned, not fatal */
+	CHECK (th_generate (TH_GEN_HOSKING, 1.0, 100, TH_FGN, 1, NULL, x) == TH_EDOMAIN);
+	CHECK (th_generate (TH_GEN_HOSKING, 0.0, 100, TH_FGN, 1, NULL, x) == TH_EDOMAIN);
+	CHECK (th_generate (TH_GEN_RENEWAL, 0.4, 100, TH_FGN, 1, NULL, x) == TH_EDOMAIN);
+	CHECK (th_generate (TH_GEN_FBM_SGA, 0.3, 100, TH_FGN, 1, NULL, x) == TH_EDOMAIN);
+	CHECK (th_generate (TH_GEN_HOSKING, 0.7, 100, TH_FGN, 1, NULL, NULL) == TH_EINVAL);
+	CHECK (th_generate (TH_GEN_HOSKING, 0.7, 0, TH_FGN, 1, NULL, x) == TH_EINVAL);
+	CHECK (th_generate ((th_generator) 42, 0.7, 100, TH_FGN, 1, NULL, x) == TH_EINVAL);
+	CHECK (th_generate (TH_GEN_HOSKING, 0.7, 100, (th_signal) 7, 1, NULL, x) == TH_EINVAL);
+	th_gen_options go = th_gen_default_options ();
+	go.levels = 12;
+	CHECK (th_generate (TH_GEN_FBM_SGA, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
+
+	CHECK (th_estimate (TH_EST_DFA, x, 10, TH_FGN, NULL, &r) == TH_ESHORT);
+	CHECK (isnan (r.h));
+	CHECK (th_estimate (TH_EST_DFA, NULL, N, TH_FGN, NULL, &r) == TH_EINVAL);
+	CHECK (th_estimate (TH_EST_DFA, x, N, TH_FGN, NULL, NULL) == TH_EINVAL);
+	CHECK (th_estimate ((th_estimator) 0, x, N, TH_FGN, NULL, &r) == TH_EINVAL);
+	th_est_options eo = th_est_default_options ();
+	eo.moment = 0;
+	CHECK (th_estimate (TH_EST_AMT, x, N, TH_FGN, &eo, &r) == TH_EINVAL);
+	eo = th_est_default_options ();
+	eo.scale_max_log2 = 20;
+	CHECK (th_estimate (TH_EST_VT, x, N, TH_FGN, &eo, &r) == TH_ESHORT);
+	double keep = x[17];
+	x[17] = NAN;
+	CHECK (th_estimate (TH_EST_VT, x, N, TH_FGN, NULL, &r) == TH_EINVAL);
+	x[17] = keep;
+	/* EBP on a short anti-persistent series cannot find enough crossings */
+	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.3, 4096, TH_FGN, 3, NULL, x) == TH_OK);
+	CHECK (th_estimate (TH_EST_EBP, x, 4096, TH_FGN, NULL, &r) == TH_EFAILED);
+
+	CHECK (strcmp (th_status_message (TH_ESHORT), "series too short for the method or its options") == 0);
+
+	fflush (stdout);
+	dup2 (saved, fileno (stdout));
+	CHECK (ftell (cap) == 0);
+	fclose (cap);
+
+	CHECK_DONE ();
+}

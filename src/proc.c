@@ -34,9 +34,8 @@ proc_Process* proc_CreateProcess (
 		memset (pr->name, '\0', st);
 		memcpy (pr->name, n, st);
 	} else {
-		pr->name = (char*) util_MemMalloc (11 * sizeof (char));
-		memset (pr->name, '\0', 11);
-		pr->name = "N/A";
+		pr->name = (char*) util_MemMalloc (4 * sizeof (char));
+		memcpy (pr->name, "N/A", 4);
 	}
 	return pr;
 }
@@ -442,10 +441,14 @@ void proc_CopyPoints (
 void proc_DeleteProcess ( 
 	proc_Process *pr)
 {
+	/* frees everything proc_CreateProcess and proc_CreateScales allocated,
+	 * except the proc_ScalesConfig, which the caller owns and may share */
 	if (pr != NULL) {
 		proc_DeletePoints (pr->points);
+		util_MemFree (pr->points);
 		proc_DeleteScales (pr);
-		pr = NULL;
+		util_MemFree (pr->name);
+		util_MemFree (pr);
 	}
 }
 

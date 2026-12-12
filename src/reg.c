@@ -46,6 +46,7 @@ double reg_CoefficientOfDetermination (
 		aux = y[i] - reg_LinearModel (linear, x[i]);
 		SSres += aux * aux;
 	}
+	util_MemFree (linear);
 	double Rsquared = 1.0 - (SSres / SStot);
 	if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF)
 		fprintf (stdout, " R^2: 1.0 - (%.2lf / %.2lf)\t= %.6lf\n",
