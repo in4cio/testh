@@ -580,7 +580,7 @@ double est_Higuchi (
         for (i = 1; i <= m; i++) {
             aux1 = 0;
             for (j = 1; j <= k; j++){
-                temp_lenght[i][j] = abs(sequence[i + j * m] - sequence[i + (j - 1) * m]);
+                temp_lenght[i][j] = fabs(sequence[i + j * m] - sequence[i + (j - 1) * m]);
                 aux1 += temp_lenght[i][j];
             }
             aux1 /= k;

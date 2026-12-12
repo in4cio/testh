@@ -17,6 +17,7 @@ result at fixed seeds before any fix, for before/after comparisons
 | Hosking | fBm path feeds cumulated values back into the fGn recursion; first sample fixed at 0 | `gen_Hosking_fbm` |
 | 3SPG | fBm path cumulates the running state in place; variance written two different ways (`sqrt(2p(1-p))` vs `sqrt(2p(2-2p))`) | `gen_3SPG_fbm` |
 | Paxson | output not normalised; correct only for N a power of 2; Nyquist bin not real; buffers leaked | `gen_Paxson_variance` |
+| fBm-SGA | produces NaN for H < 0.5 instead of rejecting it (the method only covers persistent H) | none yet |
 | Aggregated renewals | first draw uses Pareto shape H, later draws 3 - 2H; durations truncated to int | none yet |
 
 ## Estimators
@@ -24,9 +25,8 @@ result at fixed seeds before any fix, for before/after comparisons
 | Estimator | Defect | Test |
 | --- | --- | --- |
 | R/S | no Anis-Lloyd correction (method bias for H < 0.5) | `est_RS_H0.3` |
-| VT, AMT | `stat_AbsoluteMomentsTime` applies integer `abs()` to doubles | `est_VT_*`, `est_AMT_*` |
 | EBP | out-of-bounds `crossings[]`, fixed crossing levels, integer division | `est_EBP_*` |
-| Higuchi | integer `abs()` on doubles (NaN on small-amplitude input); O(N^2) prefix sums; leaks | none at unit scale yet |
+| Higuchi | O(N^2) prefix sums; leaks | none yet |
 | DFA | reads past each window and past the series end | `est_DFA_*` (sanitizer builds) |
 | Periodogram | fit band hard-coded to the lowest 2% of frequencies; N must be a power of 2 | none yet |
 
