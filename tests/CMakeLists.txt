@@ -23,6 +23,15 @@ foreach(id 0 4 5 6)
   endforeach()
 endforeach()
 
+# Aggregated renewals and fBm-SGA only cover 0.5 <= H < 1 and must refuse
+# H = 0.3 (exit with an error) rather than return NaN
+foreach(id 1 2)
+  list(GET GEN_NAMES ${id} name)
+  add_test(NAME gen_${name}_rejects_low_H COMMAND test_generator ${id} lowh)
+  set_tests_properties(gen_${name}_rejects_low_H PROPERTIES WILL_FAIL TRUE)
+endforeach()
+add_test(NAME gen_AggRenewal_variance COMMAND test_generator 1 variance)
+
 # The hierarchical generators also produce unit-variance noise
 foreach(id 2 3)
   list(GET GEN_NAMES ${id} name)
