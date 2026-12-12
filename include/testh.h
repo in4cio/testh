@@ -63,7 +63,10 @@ typedef enum {
 	TH_EST_WHITTLE = 9,        /* Whittle maximum likelihood, fGn model; gives SE */
 	TH_EST_LOCAL_WHITTLE = 10, /* Robinson's semiparametric local Whittle; gives SE */
 	TH_EST_GPH = 11,           /* Geweke-Porter-Hudak log-periodogram regression; gives SE */
-	TH_EST_WAVELET = 12        /* Abry-Veitch wavelet regression; gives SE */
+	TH_EST_WAVELET = 12,       /* Abry-Veitch wavelet regression; gives SE */
+	TH_EST_MLE = 13            /* exact Gaussian maximum likelihood, fGn model,
+	                            * O(n^2) per likelihood (about 0.4 s at n = 4096);
+	                            * gives SE */
 } th_estimator;
 
 typedef struct {
