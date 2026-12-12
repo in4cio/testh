@@ -17,8 +17,9 @@ set(TESTH_KNOWN_FAILURES
   # Uncorrected R/S is biased upwards for anti-persistent series
   # (no Anis-Lloyd correction).
   est_RS_H0.3
-  # EBP indexes crossings[] out of bounds and uses fixed crossing levels.
-  est_EBP_H0.3 est_EBP_H0.5 est_EBP_H0.7 est_EBP_H0.9
+  # Method limit, not a bug: at H = 0.3 a 65536-point path has too few
+  # crossings of size >= 16 delta, so EBP returns NaN.
+  est_EBP_H0.3
 )
 # DFA reads one element past each window and past the end of the series.
 # Only the sanitizer build detects this; without it the estimates happen to
