@@ -1,0 +1,202 @@
+"""Tests of the Python bindings, with NumPy reference computations."""
+
+import math
+
+import numpy as np
+import pytest
+
+import testh
+
+
+def fgn_acov(h, n):
+    k = np.arange(n, dtype=float)
+    return 0.5 * (np.abs(k + 1) ** (2 * h) - 2 * k ** (2 * h) + np.abs(k - 1) ** (2 * h))
+
+
+def toeplitz(c):
+    n = len(c)
+    i = np.arange(n)
+    return c[np.abs(i[:, None] - i[None, :])]
+
+
+def golden(f, a, b, tol=1e-9):
+    g = (math.sqrt(5) - 1) / 2
+    c, d = b - g * (b - a), a + g * (b - a)
+    while b - a > tol:
+        if f(c) < f(d):
+            b, d = d, c
+            c = b - g * (b - a)
+        else:
+            a, c = c, d
+            d = a + g * (b - a)
+    return (a + b) / 2
+
+
+def periodogram(x):
+    n = len(x)
+    m = (n - 1) // 2
+    I = np.abs(np.fft.fft(x - x.mean())[1 : m + 1]) ** 2 / (2 * np.pi * n)
+    lam = 2 * np.pi * np.arange(1, m + 1) / n
+    return lam, I
+
+
+# --- interface -------------------------------------------------------------
+
+def test_names():
+    assert "davies-harte" in testh.generators()
+    assert "arfima" in testh.generators()
+    assert {"whittle", "local-whittle", "gph", "wavelet", "mle"} <= set(testh.estimators())
+
+
+@pytest.mark.parametrize("method", testh.generators())
+def test_generate_reproducible(method):
+    a = testh.generate(method, 0.7, 1024, seed=5)
+    b = testh.generate(method, 0.7, 1024, seed=5)
+    c = testh.generate(method, 0.7, 1024, seed=6)
+    assert a.shape == (1024,) and a.dtype == np.float64
+    assert np.array_equal(a, b)
+    assert not np.array_equal(a, c)
+    assert np.all(np.isfinite(a))
+
+
+@pytest.mark.parametrize("method", ["davies-harte", "hosking", "cholesky", "arfima"])
+def test_fbm_is_cumsum(method):
+    noise = testh.generate(method, 0.3, 500, seed=9)
+    path = testh.generate(method, 0.3, 500, signal="fbm", seed=9)
+    np.testing.assert_allclose(path, np.cumsum(noise), rtol=1e-9, atol=1e-9)
+
+
+def test_random_seed_when_omitted():
+    assert not np.array_equal(testh.generate("gaussian", 0.5, 100),
+                              testh.generate("gaussian", 0.5, 100))
+
+
+def test_errors():
+    with pytest.raises(ValueError, match="unknown generator"):
+        testh.generate("nope", 0.7, 100)
+    with pytest.raises(ValueError, match="Hurst"):
+        testh.generate("renewal", 0.3, 100)
+    with pytest.raises(ValueError):
+        testh.generate("cholesky", 0.7, 5000)
+    with pytest.raises(ValueError):
+        testh.generate("arfima", 0.7, 100, phi=1.0)
+    with pytest.raises(ValueError):
+        testh.generate("hosking", 0.7, 0)
+    with pytest.raises(ValueError, match="seed"):
+        testh.generate("hosking", 0.7, 10, seed=-1)
+    with pytest.raises(ValueError, match="unknown estimator"):
+        testh.estimate("nope", np.zeros(100))
+    with pytest.raises(ValueError, match="too short"):
+        testh.estimate("dfa", [1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="one-dimensional"):
+        testh.estimate("dfa", np.zeros((10, 10)))
+    with pytest.raises(ValueError):
+        testh.estimate("dfa", np.full(1000, np.nan))
+    with pytest.raises(ValueError):
+        testh.estimate("gph", np.ones(1000), bandwidth=1.5)
+    with pytest.raises(ValueError, match="signal"):
+        testh.estimate("dfa", np.zeros(1000), signal="xyz")
+
+
+def test_estimate_accepts_lists_and_views():
+    x = testh.generate("davies-harte", 0.7, 8192, seed=3)
+    a = testh.estimate("dfa", x)
+    assert testh.estimate("dfa", list(x)).h == a.h
+    y = np.empty(2 * len(x))
+    y[::2] = x
+    assert testh.estimate("dfa", y[::2]).h == a.h
+
+
+@pytest.mark.parametrize("method", [m for m in testh.estimators() if m not in ("ebp",)])
+def test_every_estimator_recovers_h(method):
+    n = 1024 if method == "mle" else 8192
+    x = testh.generate("davies-harte", 0.7, n, seed=11)
+    r = testh.estimate(method, x)
+    assert abs(r.h - 0.7) < 0.1
+    assert math.isnan(r.se) == (method not in ("whittle", "local-whittle", "gph", "wavelet", "mle"))
+    # differencing the cumulative sum gives x back up to rounding; the
+    # optimisers stop at 1e-7
+    rp = testh.estimate(method, np.cumsum(x), signal="fbm")
+    assert rp.h == pytest.approx(r.h, abs=1e-6)
+
+
+# --- NumPy references ------------------------------------------------------
+
+def test_gph_matches_numpy():
+    x = testh.generate("davies-harte", 0.3, 3001, seed=2)
+    lam, I = periodogram(x)
+    m = int(math.floor(len(x) ** 0.65))
+    X = -2 * np.log(2 * np.sin(lam[:m] / 2))
+    Xc = X - X.mean()
+    slope = Xc @ (np.log(I[:m]) - np.log(I[:m]).mean()) / (Xc @ Xc)
+    r = testh.estimate("gph", x)
+    assert r.h == pytest.approx(slope + 0.5, abs=1e-9)
+    assert r.se == pytest.approx(math.sqrt(math.pi**2 / 6 / (Xc @ Xc)), rel=1e-9)
+
+
+def test_local_whittle_matches_numpy():
+    x = testh.generate("arfima", 0.8, 2000, seed=4)
+    lam, I = periodogram(x)
+    m = int(math.floor(len(x) ** 0.65))
+    lam, I = lam[:m], I[:m]
+
+    def R(h):
+        return math.log(np.mean(lam ** (2 * h - 1) * I)) - (2 * h - 1) * np.mean(np.log(lam))
+
+    r = testh.estimate("local-whittle", x)
+    assert r.h == pytest.approx(golden(R, 0.0, 1.5), abs=1e-6)
+    assert r.se == pytest.approx(1 / (2 * math.sqrt(m)))
+
+
+def test_mle_maximises_numpy_likelihood():
+    x = testh.generate("davies-harte", 0.65, 300, seed=8)
+    y = x - x.mean()
+    n = len(y)
+
+    def loglik(h):
+        C = toeplitz(fgn_acov(h, n))
+        sign, logdet = np.linalg.slogdet(C)
+        S = y @ np.linalg.solve(C, y)
+        return -0.5 * n * math.log(S / n) - 0.5 * logdet
+
+    r = testh.estimate("mle", x)
+    best = golden(lambda h: -loglik(h), 0.001, 0.999, tol=1e-7)
+    assert r.h == pytest.approx(best, abs=1e-5)
+    # observed information by NumPy second difference
+    e = 1e-3
+    info = -(loglik(best + e) - 2 * loglik(best) + loglik(best - e)) / e**2
+    assert r.se == pytest.approx(1 / math.sqrt(info), rel=1e-3)
+
+
+def test_cholesky_whitens_to_iid_normal():
+    n, h = 1500, 0.8
+    L = np.linalg.cholesky(toeplitz(fgn_acov(h, n)))
+    z = np.linalg.solve(L, testh.generate("cholesky", h, n, seed=12))
+    assert abs(z.mean()) < 4 / math.sqrt(n)
+    assert abs(z.var() - 1) < 4 * math.sqrt(2 / n)
+    assert abs(np.corrcoef(z[:-1], z[1:])[0, 1]) < 4 / math.sqrt(n)
+
+
+@pytest.mark.parametrize("method", ["davies-harte", "hosking", "cholesky"])
+def test_exact_generators_have_fgn_autocovariance(method):
+    h, n, reps = 0.75, 64, 1500
+    acc = np.zeros(6)
+    for s in range(reps):
+        x = testh.generate(method, h, n, seed=1000 + s)
+        acc += [np.mean(x[: n - k] * x[k:]) for k in range(6)]
+    acc /= reps
+    np.testing.assert_allclose(acc, fgn_acov(h, 6), atol=0.03)
+
+
+def test_arfima_autocovariance():
+    d, n, reps = 0.3, 64, 1500
+    g = np.empty(6)
+    g[0] = math.gamma(1 - 2 * d) / math.gamma(1 - d) ** 2
+    for k in range(1, 6):
+        g[k] = g[k - 1] * (k - 1 + d) / (k - d)
+    acc = np.zeros(6)
+    for s in range(reps):
+        x = testh.generate("arfima", d + 0.5, n, seed=2000 + s)
+        acc += [np.mean(x[: n - k] * x[k:]) for k in range(6)]
+    acc /= reps
+    np.testing.assert_allclose(acc, g, atol=0.05)
