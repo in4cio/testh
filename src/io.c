@@ -119,16 +119,17 @@ void io_PrintError (
 	const char *format,
 	...)
 {
-	// if (TestHVerbosity > TestH_NONE) {
+	/* non-fatal: silent when the caller asked for no output */
+	if (TestHVerbosity > TestH_NONE) {
 		va_list args;
 		va_start (args, format);
-		fprintf (stderr, "\n[!] %sERROR%s %d: %s\n", 
+		fprintf (stderr, "\n[!] %sERROR%s %d: %s\n",
 			CRED_ORANGE, CRESET, err, strerror (err));
 		fprintf (stderr, "%s:%d: ", __FILE__, __LINE__);
 		vfprintf (stderr, format, args);
 		va_end (args);
 		fprintf (stderr, "\n\n");
-	// }
+	}
 }
 void io_PrintErr (
 	const int err,

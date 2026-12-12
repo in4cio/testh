@@ -1,0 +1,106 @@
+/*
+ * testh.h -- array-based interface to TestH.
+ *
+ * Generators write into a buffer the caller owns; estimators read a plain
+ * array and fill a th_result. Every function returns a th_status instead of
+ * exiting, never prints, and takes an explicit seed, so results are
+ * reproducible and the calls are safe to wrap from other languages.
+ *
+ * The older proc_Process interface (proc.h, gen.h, est.h) remains available.
+ * Calls into this interface are not thread-safe yet: the library still keeps
+ * global RNG and verbosity state.
+ */
+#ifndef TESTH_H
+#define TESTH_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define TESTH_API_VERSION 1
+
+typedef enum {
+	TH_OK = 0,
+	TH_EINVAL = 1,     /* a NULL pointer, a bad enum value or a bad option */
+	TH_EDOMAIN = 2,    /* H outside the range the method supports */
+	TH_ESHORT = 3,     /* series too short for the method or its options */
+	TH_ENOMEM = 4,     /* allocation failed */
+	TH_EFAILED = 5     /* the method ran but could not produce an estimate */
+} th_status;
+
+/* Fractional Gaussian noise (increments) or fractional Brownian motion
+ * (their cumulative sum). */
+typedef enum {
+	TH_FGN = 1,
+	TH_FBM = 2
+} th_signal;
+
+typedef enum {
+	TH_GEN_GAUSSIAN = 0,       /* white noise, H = 0.5 (h is ignored) */
+	TH_GEN_RENEWAL = 1,        /* aggregated Pareto on/off sources, 0.5 < H < 1 */
+	TH_GEN_FBM_SGA = 2,        /* fBm sequential generation algorithm, 0.5 <= H < 1 */
+	TH_GEN_3SPG = 3,           /* simple self-similar sequences generator */
+	TH_GEN_HOSKING = 4,        /* exact, Durbin-Levinson, O(n^2) */
+	TH_GEN_PAXSON = 5,         /* approximate spectral synthesis, O(n log n) */
+	TH_GEN_DAVIES_HARTE = 6    /* exact circulant embedding, O(n log n) */
+} th_generator;
+
+typedef enum {
+	TH_EST_RS = 1,             /* rescaled range */
+	TH_EST_VT = 2,             /* variance-time (aggregated variance) */
+	TH_EST_AMT = 3,            /* absolute moments of the aggregated series */
+	TH_EST_EBP = 4,            /* embedded branching process / crossing tree */
+	TH_EST_HEAF = 5,           /* lag-1 autocorrelation */
+	TH_EST_HIGUCHI = 6,        /* Higuchi curve length */
+	TH_EST_DFA = 7,            /* first-order detrended fluctuation analysis */
+	TH_EST_PERIODOGRAM = 8     /* log-periodogram slope */
+} th_estimator;
+
+typedef struct {
+	int renewal_sources;       /* TH_GEN_RENEWAL: number of on/off sources */
+	int levels;                /* TH_GEN_FBM_SGA (power of two) and TH_GEN_3SPG */
+} th_gen_options;
+
+typedef struct {
+	int scale_min_log2;        /* RS, VT, AMT, periodogram: smallest block 2^min */
+	int scale_max_log2;        /* largest block 2^max; 0 picks the largest with
+	                            * at least 8 blocks */
+	int moment;                /* TH_EST_AMT: order of the absolute moment */
+	int ebp_levels;            /* TH_EST_EBP: crossing levels to count */
+} th_est_options;
+
+typedef struct {
+	double h;                  /* the estimate; NaN when status is not TH_OK */
+	double se;                 /* standard error, NaN where not yet available */
+} th_result;
+
+/* Defaults: 1000 sources, 16 levels. */
+th_gen_options th_gen_default_options (void);
+
+/* Defaults: blocks 2^2 .. automatic, moment 1, 24 EBP levels. */
+th_est_options th_est_default_options (void);
+
+/* Fill out[0..n-1] with a series of the given generator. opts may be NULL. */
+th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
+	uint64_t seed, const th_gen_options *opts, double *out);
+
+/* Estimate H from x[0..n-1]. sig says whether x is noise or a path; the
+ * estimators that need the other form convert internally. opts may be NULL. */
+th_status th_estimate (th_estimator e, const double *x, size_t n,
+	th_signal sig, const th_est_options *opts, th_result *res);
+
+/* Short names, e.g. "davies-harte" or "dfa"; NULL for an unknown value. */
+const char *th_generator_name (th_generator g);
+const char *th_estimator_name (th_estimator e);
+
+/* Human-readable message for a status. */
+const char *th_status_message (th_status s);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TESTH_H */

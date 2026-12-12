@@ -21,14 +21,19 @@ result at fixed seeds before any fix, for before/after comparisons
 | --- | --- | --- |
 | EBP | method limit: needs long series (N >= 2^16 for H = 0.5; NaN for H = 0.3 at 2^16) | `est_EBP_H0.3` |
 | R/S | no Anis-Lloyd correction (method bias for H < 0.5) | `est_RS_H0.3` |
-| Higuchi | O(N^2) prefix sums; leaks | none yet |
+| Higuchi | O(N^2) prefix sums | none yet |
 | Periodogram | fit band hard-coded to the lowest 2% of frequencies; N must be a power of 2 | none yet |
 
 ## Library-wide
 
-- Memory leaks in several generators and estimators. Leak detection is off in
-  the test suite until they are fixed.
-- Errors exit the process (`io_PrintErr`) instead of returning a code.
-- Verbosity and output flags are global variables; estimators print to stdout.
+- Leak detection is on for the `api` test, which runs every generator and
+  estimator through `testh.h`; the leaks it found in R/S, VT/AMT, Higuchi,
+  `reg_CoefficientOfDetermination` and `proc_DeleteProcess` are fixed. The
+  other tests still run with leak detection off.
+- The process interface exits on errors (`io_PrintErr`). `testh.h` validates
+  its arguments first and returns a status code, but an out-of-memory error
+  inside the library still exits.
+- Verbosity and output flags are global variables. `testh.h` sets them to
+  silent for the duration of each call, so it is not thread-safe yet.
 - Regression helpers swap slope and intercept between
   `reg_LeastSquareMeans` and `reg_LeastSquareMeansLimited`.

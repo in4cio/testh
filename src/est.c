@@ -224,6 +224,8 @@ double est_RescaledRangeStatistics (
 				sizeof (y) * scales->conf->no;
 	util_MemWr (mem);
 	util_MemFree (l);
+	util_MemFree (x);
+	util_MemFree (y);
 	util_TimeWr (&c);
 	return H;
 }
@@ -251,7 +253,6 @@ static double est_AbsoluteMomentsTimeAux (
 		stat_AbsoluteMomentsTime (&scales->scales[s], mom);
 		y[s] = log (scales->scales[s].amt);
 		x[s] = log (scales->scales[s].scale);
-		printf("%lf\n", y[s]);
 		est_PrintResult (scales->scales[s].scale, y[s]);
 		// fprintf (stdout, " %lf\n", (y[s] - y_o) / (2 * x[s]) + 1);
 	}
@@ -268,6 +269,8 @@ static double est_AbsoluteMomentsTimeAux (
 				sizeof (y) * scales->conf->no;
 	util_MemWr (mem);
 	util_MemFree (l);
+	util_MemFree (x);
+	util_MemFree (y);
 	util_TimeWr (&c);
 	return H;
 }
@@ -446,7 +449,8 @@ double est_AutocorrelationFunction (
 
     H = 0.5 + (1 / (2 * log(2)) ) * log(1 + (gamma_1 / gamma_0));
 
-    printf("\tH = %lf...\n",H);
+    if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+        fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", H);
 
     
 	long int mem = sizeof (double);
@@ -498,6 +502,7 @@ double est_Higuchi (
     double *M; 
     double *curveLength;
     double **temp_lenght;
+    int M_last;
 
     int sizeM = 0;
     int sizeCurveLength = 0;
@@ -564,6 +569,7 @@ double est_Higuchi (
     m = M[1];
     k = floor((points->size - m) / m);
     m = M[n];
+    M_last = m;
 
     temp_lenght = util_MemMalloc( (m + 2) * sizeof(double *));
 
@@ -596,8 +602,8 @@ double est_Higuchi (
 
     r = reg_LeastSquareMeansLimited(M, curveLength, cutMin, cutMax, OFF);
 
-    printf("\n_______________________________\n\n");
-    printf( "\tHurst = %.4lf\n_______________________________\n\n",2+r.b);
+    if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+        fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", 2 + r.b);
 
 
 
@@ -613,6 +619,8 @@ double est_Higuchi (
     free(sequence);
     free(M); 
     free(curveLength);
+    for (i = 0; i <= M_last + 1; i++)
+        free(temp_lenght[i]);
     free(temp_lenght);
     
     return 2 + r.b;
@@ -773,8 +781,8 @@ double est_Periodogram (
     reg_Linear r = reg_LeastSquareMeansLimited(x, y, 0, (int) points->size * 0.02, OFF);
 
 
-    printf("\n_______________________________\n\n");
-    printf( "\tHurst = %.4lf\n_______________________________\n\n", (1 - r.b) / 2);
+    if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+        fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", (1 - r.b) / 2);
 
 
 	long int mem = sizeof (complexVec) * points->size +

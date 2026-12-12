@@ -6,6 +6,46 @@
 
 *TestH* has been written for researchers and for research purposes. With that in mind, the library can be used in a wide array of research fields.
 
+# Array interface
+
+`testh.h` is the recommended entry point. Its functions work on plain `double`
+arrays that the caller owns, return a status code instead of exiting, print
+nothing, and take an explicit seed, so the same call always gives the same
+series.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include "testh.h"
+
+int main (void) {
+  size_t n = 1 << 16;
+  double *x = malloc (n * sizeof (double));
+  th_result r;
+
+  th_status st = th_generate (TH_GEN_DAVIES_HARTE, 0.8, n, TH_FGN, 42, NULL, x);
+  if (st != TH_OK) { fprintf (stderr, "%s\n", th_status_message (st)); return 1; }
+
+  for (int e = TH_EST_RS; e <= TH_EST_PERIODOGRAM; e++) {
+    st = th_estimate ((th_estimator) e, x, n, TH_FGN, NULL, &r);
+    if (st == TH_OK)
+      printf ("%-12s H = %.3f\n", th_estimator_name ((th_estimator) e), r.h);
+    else
+      printf ("%-12s %s\n", th_estimator_name ((th_estimator) e), th_status_message (st));
+  }
+  free (x);
+  return 0;
+}
+```
+
+Pass `NULL` for the options to use the defaults, or start from
+`th_gen_default_options ()` / `th_est_default_options ()` and change single
+fields (number of renewal sources, aggregation scales, moment order). Input to
+`th_estimate` may be fGn (`TH_FGN`) or its path (`TH_FBM`).
+
+The process-based interface below (`proc.h`, `gen.h`, `est.h`) is still
+available and is what the array interface is built on.
+
 # Minimal Working Example
 
 Below is a minimal working example showing a *fractional Brownian motion* (fBm) process being generated with a pre-defined target Hurst parameter, which is then transformed to a *fractional Gaussian noise* (fGn) process. Afterwards, the aggregate processes that are needed by the procedure to estimate the Hurst parameter are computed and finally the Variance Time (VT) method is called upon.
