@@ -22,6 +22,7 @@ result at fixed seeds before any fix, for before/after comparisons
 | EBP | method limit: needs long series (N >= 2^16 for H = 0.5; NaN for H = 0.3 at 2^16) | `est_EBP_H0.3` |
 | R/S | no Anis-Lloyd correction (method bias for H < 0.5) | `est_RS_H0.3` |
 | Higuchi | O(N^2) prefix sums | none yet |
+| Wavelet (Abry-Veitch) | with 2-4 vanishing moments, anti-persistent fGn is biased low at the first octaves (H = 0.2, n = 10^4, j1 = 2: mean 0.145 with 2 moments, 0.200 with Haar). The data are used directly as approximation coefficients; a proper MRA initialisation (Veitch, Taqqu and Abry, 2000) would fix this. Default is Haar. The SE ignores within-octave correlation and is about 15% low at H = 0.8. | none yet |
 | Periodogram | fit band hard-coded to the lowest 2% of frequencies; N must be a power of 2 | none yet |
 
 ## Library-wide
