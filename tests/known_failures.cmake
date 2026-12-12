@@ -5,13 +5,6 @@
 # entry must be removed from this list in the same pull request.
 # Each entry names the defect; see docs/known-defects.md.
 set(TESTH_KNOWN_FAILURES
-  # gen_Gaussian with TestH_fBm calls proc_FractionalBrownianMotion on a
-  # process without scales, which rejects it and exits.
-  gen_Gaussian_fbm
-  # Hosking and 3SPG cumulate the running value in place, so the fBm path
-  # feeds fBm values back into the fGn recursion.
-  gen_Hosking_fbm
-  gen_3SPG_fbm
   # Uncorrected R/S is biased upwards for anti-persistent series
   # (no Anis-Lloyd correction).
   est_RS_H0.3

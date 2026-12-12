@@ -13,9 +13,6 @@ result at fixed seeds before any fix, for before/after comparisons
 
 | Generator | Defect | Test |
 | --- | --- | --- |
-| Gaussian | `TestH_fBm` output exits with "invalid proc_Process structure" | `gen_Gaussian_fbm` |
-| Hosking | fBm path feeds cumulated values back into the fGn recursion; first sample fixed at 0 | `gen_Hosking_fbm` |
-| 3SPG | fBm path cumulates the running state in place; variance written two different ways (`sqrt(2p(1-p))` vs `sqrt(2p(2-2p))`) | `gen_3SPG_fbm` |
 | fBm-SGA | produces NaN for H < 0.5 instead of rejecting it (the method only covers persistent H) | none yet |
 | Paxson | method limit, not a bug: the synthesis is periodic, so below about 2^12 points the ACF falls short of fGn (0.24 against 0.27 at lag 1, N = 1024) | none |
 | Aggregated renewals | first draw uses Pareto shape H, later draws 3 - 2H; durations truncated to int | none yet |

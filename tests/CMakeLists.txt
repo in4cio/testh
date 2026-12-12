@@ -23,6 +23,12 @@ foreach(id 0 4 5 6)
   endforeach()
 endforeach()
 
+# The hierarchical generators also produce unit-variance noise
+foreach(id 2 3)
+  list(GET GEN_NAMES ${id} name)
+  add_test(NAME gen_${name}_variance COMMAND test_generator ${id} variance)
+endforeach()
+
 # Lengths that are not powers of two (both FFT generators work on a larger
 # power-of-two length and return the first N values)
 foreach(n 1000 3001)
