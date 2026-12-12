@@ -36,7 +36,7 @@ void stat_AbsoluteMomentsTime (
 	long double sum;
 	stat_Mean (pt);
 	for (p=0, sum=0.0; p<pt->size; p++)
-		sum += pow (abs(pt->points[p] - pt->mean), e);
+		sum += pow (fabs (pt->points[p] - pt->mean), e);
 	pt->amt = (double) sum / (double) pt->size;
 	pt->moment = e;
 }
@@ -66,7 +66,8 @@ double stat_Min (
 	if (proc_CheckPoints (pt) == ERR)
 		io_PrintErr (ERR, "invalid proc_Points structure in"
 			" stat_Min");
-	int p, min = pt->points[0];
+	int p;
+	double min = pt->points[0];
 	for (p=1; p<pt->size; p++)
 		if (pt->points[p] < min)
 			min = pt->points[p];
@@ -78,7 +79,8 @@ double stat_Max (
 	if (proc_CheckPoints (pt) == ERR)
 		io_PrintErr (ERR, "invalid proc_Points structure in"
 			" stat_Max");
-	int p, max = pt->points[0];
+	int p;
+	double max = pt->points[0];
 	for (p=1; p<pt->size; p++)
 		if (pt->points[p] > max)
 			max = pt->points[p];

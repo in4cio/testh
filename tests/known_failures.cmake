@@ -21,9 +21,6 @@ set(TESTH_KNOWN_FAILURES
   # Uncorrected R/S is biased upwards for anti-persistent series
   # (no Anis-Lloyd correction).
   est_RS_H0.3
-  # stat_AbsoluteMomentsTime applies integer abs() to doubles.
-  est_VT_H0.3 est_VT_H0.5 est_VT_H0.7 est_VT_H0.9
-  est_AMT_H0.3 est_AMT_H0.5 est_AMT_H0.7 est_AMT_H0.9
   # EBP indexes crossings[] out of bounds and uses fixed crossing levels.
   est_EBP_H0.3 est_EBP_H0.5 est_EBP_H0.7 est_EBP_H0.9
 )
