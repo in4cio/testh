@@ -12,10 +12,6 @@ set(TESTH_KNOWN_FAILURES
   # feeds fBm values back into the fGn recursion.
   gen_Hosking_fbm
   gen_3SPG_fbm
-  # Davies-Harte ignores TestH_fBm, scales the output by 1/N, and builds the
-  # complex Gaussian step from two real draws.
-  gen_DaviesHarte_fbm
-  gen_DaviesHarte_variance
   # Paxson does not normalise its output to unit variance.
   gen_Paxson_variance
   # Uncorrected R/S is biased upwards for anti-persistent series

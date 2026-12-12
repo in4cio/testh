@@ -1,6 +1,6 @@
 /*
  * Checks one generator against theory, without using any estimator.
- *   usage: test_generator <generator id> <check>
+ *   usage: test_generator <generator id> <check> [N]
  * check is one of: reproducible, fbm, variance, acf
  */
 #include "check.h"
@@ -11,7 +11,7 @@
 
 #include <string.h>
 
-#define N 4096
+static int N = 4096;
 #define H 0.75
 
 static proc_Process* make (gen g, int n, double h, tosig sig, uint64_t seed)
@@ -36,14 +36,6 @@ static double mean (const double *x, int n)
 	return s / n;
 }
 
-static double acf (const double *x, int n, int k)
-{
-	double m = mean (x, n), c0 = 0.0, ck = 0.0; int i;
-	for (i=0; i<n; i++) c0 += (x[i] - m) * (x[i] - m);
-	for (i=0; i+k<n; i++) ck += (x[i] - m) * (x[i+k] - m);
-	return ck / c0;
-}
-
 static double fgn_acf (int k, double h)
 {
 	return 0.5 * (pow (k + 1, 2 * h) - 2 * pow (k, 2 * h) + pow (k - 1, 2 * h));
@@ -51,13 +43,15 @@ static double fgn_acf (int k, double h)
 
 int main (int argc, char *argv[])
 {
-	if (argc != 3) {
-		fprintf (stderr, "usage: %s <generator id> <check>\n", argv[0]);
+	if (argc != 3 && argc != 4) {
+		fprintf (stderr, "usage: %s <generator id> <check> [N]\n", argv[0]);
 		return EXIT_FAILURE;
 	}
 	TestHVerbosity = TestH_NONE;
 	gen g = (gen) atoi (argv[1]);
 	const char *what = argv[2];
+	if (argc == 4)
+		N = atoi (argv[3]);
 	int i;
 	double h = (g == TestH_Gaussian) ? 0.5 : H;
 
@@ -90,11 +84,23 @@ int main (int argc, char *argv[])
 		CHECK_NEAR (v / (N - 1), 1.0, 0.15);
 	}
 	else if (strcmp (what, "acf") == 0) {
-		/* sample autocorrelation at lags 1..4 against the exact fGn values.
-		 * With H = 0.75 and N = 4096 the sampling error is well below 0.06. */
-		int k;
+		/* Sample autocorrelation at lags 1..4 against the exact fGn values,
+		 * taken about the true mean 0 (the sample mean is badly biased under
+		 * long memory) and pooled over enough replications to total about
+		 * 2^16 points. */
+		int k, r, reps = N >= 65536 ? 1 : 65536 / N;
+		double c[5] = {0.0};
+		for (r=0; r<reps; r++) {
+			proc_Process *b = r == 0 ? a : make (g, N, h, TestH_fGn, 3000 + r);
+			const double *x = b->points->points;
+			for (k=0; k<=4; k++)
+				for (i=0; i+k<N; i++)
+					c[k] += x[i] * x[i+k] / (N - k);
+			if (b != a)
+				proc_DeleteProcess (b);
+		}
 		for (k=1; k<=4; k++)
-			CHECK_NEAR (acf (a->points->points, N, k), fgn_acf (k, h), 0.06);
+			CHECK_NEAR (c[k] / c[0], fgn_acf (k, h), 0.03);
 	}
 	else {
 		fprintf (stderr, "unknown check %s\n", what);
