@@ -628,113 +628,90 @@ double est_Higuchi (
 double est_DetrendedFluctuationAnalysis (
     proc_Process    *pr)
 {
+    /*
+     * First-order DFA (Peng et al., 1994). The profile Y is the cumulative
+     * sum of x minus its mean. For each window size s, Y is cut into
+     * floor(N / s) non-overlapping windows, a least-squares line is removed
+     * from each, and F(s) is the root mean square of the residuals. For fGn,
+     * F(s) ~ s^H, so H is the slope of log F(s) against log s. Window sizes
+     * are spaced by 2^(1/8) between 4 and N / 4.
+     */
     if (proc_CheckProcess (pr) == ERR)
         io_PrintErr (ERR, "invalid proc_Process structure in"
-            " est_RescaledRangeStatistics");
-    
+            " est_DetrendedFluctuationAnalysis");
+
     clock_t c;
     util_TimeIt (&c);
 
     est_Init (pr, TestH_DFA, OFF, -1);
-    
-    //proc_Scales *scales = pr->scales;
+
     proc_Points *points = pr->points;
+    long n = (long) points->size, j, w;
+    const long minWindow = 4, maxWindow = n / 4;
 
-    double boxratio = pow(2.0, 1.0 / 8.0); 
-    int minWindow = 4;
-    int maxWindow = points->size / 4;
-    int totWindows = log10(maxWindow / (double)minWindow) / log10(boxratio) + 1.5;
+    if (maxWindow < 2 * minWindow)
+        io_PrintErr (ERR, "series too short (%ld points) in"
+            " est_DetrendedFluctuationAnalysis", n);
 
-    double *integrated;
-    double *sequence;
-    double *avgStdDeviation;
-    double *windowSizes; 
+    double *profile = (double *) util_MemMalloc (n * sizeof (double));
+    stat_Mean (points);
+    func_CumulativeSums (points->points, profile, points->mean, (int) n);
 
-    int potency = 1;
+    int maxSizes = (int) (8.0 * log2 ((double) maxWindow / minWindow)) + 2;
+    double *logS = (double *) util_MemMalloc (maxSizes * sizeof (double));
+    double *logF = (double *) util_MemMalloc (maxSizes * sizeof (double));
+    int k, nSizes = 0;
+    long prev = 0;
 
-    double stat = 0.0;
-    double size = 0.0;
-    double sumFn = 0.0;
-    double sumAux = 0.0;
+    for (k=0; k<maxSizes; k++) {
+        long sz = (long) floor (minWindow * pow (2.0, k / 8.0) + 0.5);
+        if (sz > maxWindow)
+            break;
+        if (sz == prev)
+            continue;
+        prev = sz;
 
-    int i = 0;
-    int j = 0;
-    int z = 0;
+        /* the fit is on t = 0..sz-1 in every window, so its sums are fixed */
+        double tMean = (sz - 1) / 2.0, tVar = 0.0;
+        for (j=0; j<sz; j++)
+            tVar += (j - tMean) * (j - tMean);
 
-    reg_Linear r;
-
-    sequence = (double *) util_MemCalloc(points->size, sizeof(double));
-    integrated = (double *) util_MemCalloc(points->size, sizeof(double));
-    windowSizes = (double *) util_MemCalloc(totWindows, sizeof(double));
-    avgStdDeviation = (double *) util_MemCalloc(totWindows, sizeof(double));
-
-
-    stat_Mean(points);
-    func_CumulativeSums(points->points, integrated, points->mean, points->size);
-
-
-    windowSizes[0] = minWindow;
-    for (i = 1; windowSizes[i - 1] < maxWindow; potency++) {
-        size = minWindow * pow(boxratio, potency);
-            if (size > windowSizes[i - 1]) {
-                windowSizes[i] = size;
-                i++;
-            }
-        if (i > totWindows) {
-            windowSizes[i - 1] = maxWindow;
-        }
-    }
-
-    totWindows = i;
-
-    for (i = 0; i < points->size; i++) { 
-        sequence[i] = i;
-    }
-
-    for (i = 0; i < totWindows; i++) {   
-
-        stat = (double)(points->size / windowSizes[i]) * windowSizes[i];
-        avgStdDeviation[i] = 0.0;
-        sumFn = 0.0;
-        sumAux = 0.0;
-
-        for (j = 0; j <= points->size-windowSizes[i]; j += windowSizes[i]) {  
-            r = reg_LeastSquareMeansLimited(sequence, integrated, j, j + windowSizes[i], OFF);
-
-            for (z = j; z <= j + windowSizes[i]; z++) {  
-                sumAux = integrated[z] - r.m - (r.b * z);
-                sumFn += pow( sumAux ,2);
+        long windows = n / sz;
+        double sumSq = 0.0;
+        for (w=0; w<windows; w++) {
+            const double *y = profile + w * sz;
+            double yMean = 0.0, cov = 0.0;
+            for (j=0; j<sz; j++)
+                yMean += y[j];
+            yMean /= sz;
+            for (j=0; j<sz; j++)
+                cov += (j - tMean) * (y[j] - yMean);
+            double slope = cov / tVar;
+            for (j=0; j<sz; j++) {
+                double r = y[j] - yMean - slope * (j - tMean);
+                sumSq += r * r;
             }
         }
-
-        avgStdDeviation[i] = sumFn / stat;
+        logS[nSizes] = log ((double) sz);
+        logF[nSizes] = 0.5 * log (sumSq / (windows * sz));
+        if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF)
+            fprintf (stdout, " %5ld\t\t%6.3lf\t\t%6.3lf\n",
+                sz, logS[nSizes], logF[nSizes]);
+        nSizes++;
     }
 
-    for (i = 0; i < totWindows; i++) { 
-        windowSizes[i] = log10((double)windowSizes[i]);
-        avgStdDeviation[i] = log10((double)avgStdDeviation[i]) / 2;
-    }
+    reg_Linear r = reg_LeastSquareMeansLimited (logS, logF, 0, nSizes, OFF);
+    double H = r.b;  /* reg_LeastSquareMeansLimited returns the slope in b */
 
-    r = reg_LeastSquareMeansLimited(windowSizes, avgStdDeviation, 0, totWindows, OFF);
+    if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+        fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", H);
 
-    printf("\n_______________________________\n\n");
-    printf( "\tHurst = %.4lf\n_______________________________\n\n", r.b);
-
-
-	long int mem = sizeof (sequence) * points->size +
-                sizeof (integrated) * points->size +
-				sizeof (windowSizes) * totWindows +
-                sizeof (avgStdDeviation) * totWindows;
-    util_MemWr (mem);
-
-    free(sequence);
-    free(integrated);
-    free(avgStdDeviation);
-    free(windowSizes);
-
+    util_MemWr ((long) (sizeof (double) * (n + 2 * maxSizes)));
+    util_MemFree (profile);
+    util_MemFree (logS);
+    util_MemFree (logF);
     util_TimeWr (&c);
-
-    return r.b;
+    return H;
 }
 
 

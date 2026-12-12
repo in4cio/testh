@@ -20,11 +20,4 @@ set(TESTH_KNOWN_FAILURES
   # EBP indexes crossings[] out of bounds and uses fixed crossing levels.
   est_EBP_H0.3 est_EBP_H0.5 est_EBP_H0.7 est_EBP_H0.9
 )
-# DFA reads one element past each window and past the end of the series.
-# Only the sanitizer build detects this; without it the estimates happen to
-# fall inside the tolerance.
-if(TESTH_SANITIZE)
-  list(APPEND TESTH_KNOWN_FAILURES
-    est_DFA_H0.3 est_DFA_H0.5 est_DFA_H0.7 est_DFA_H0.9)
-endif()
 set_tests_properties(${TESTH_KNOWN_FAILURES} PROPERTIES WILL_FAIL TRUE)
