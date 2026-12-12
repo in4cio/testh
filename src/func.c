@@ -8,187 +8,97 @@
 #include <float.h>
 #include <time.h>
 
-#define EPS1 	(double) 1.0e-6
-#define JMAX 	40
+
+/*
+ * Numerical integration and the regularised upper incomplete gamma function.
+ * Both are written from the textbook definitions (composite Simpson rule;
+ * power series and Lentz continued fraction for Q(a, x)).
+ */
+
+#define FUNC_EPS      1.0e-10
+#define FUNC_ITMAX    500
+#define FUNC_TINY     1.0e-300
+#define FUNC_SIMP_MAX 24
 
 double func_qsimp (
-	dist 	d, 
-	double 	a, 
+	dist 	d,
+	double 	a,
 	double 	b)
-// Returns the integral of the function func from a to b.
-// The parameters EPS can be set to the desired fractional accuracy and 
-// JMAX so that 2 to the power JMAX-1 is the maximum allowed number of steps
-// Integration is performed by Simpson’s rule.
 {
-	double trapzd (dist d, double a, double b, int n); 
+	/* Composite Simpson rule, doubling the number of panels until two
+	 * successive values agree to a relative 1e-8. */
+	int k;
+	long i, n = 2;
+	double h, s, prev = 0.0;
 
-	int j;
-	double s, st, ost=0.0, os=0.0;
-
-	for (j=1; j<=JMAX; j++) { 
-		st = trapzd (d, a, b, j);
-		s = (4.0*st-ost) / 3.0;
-		if (j > 5)
-			if (fabs (s-os) < EPS1*fabs (os) || (s == 0.0 && os == 0.0)) 
-				return s;
-		os = s;
-		ost = st;
+	for (k=0; k<FUNC_SIMP_MAX; k++, n *= 2) {
+		h = (b - a) / n;
+		s = dist_PDFProb (d, a) + dist_PDFProb (d, b);
+		for (i=1; i<n; i++)
+			s += (i % 2 ? 4.0 : 2.0) * dist_PDFProb (d, a + i * h);
+		s *= h / 3.0;
+		if (k > 3 && fabs (s - prev) <= 1.0e-8 * fabs (s))
+			return s;
+		prev = s;
 	}
 	io_PrintError (ERR, "no convergence in"
-			" func_qsimp"); 
-	return 0.0;
+			" func_qsimp");
+	return prev;
 }
 
-double trapzd (
-	dist 	d, 
-	double 	a, 
-	double 	b, 
-	int 	n)
-// This routine computes the nth stage of refinement of an 
-// extended trapezoidal rule. func is input￼as a pointer to the function to be 
-// integrated between limits a and b, also input. When called with
-// n=1, the routine returns the crudest estimate of \int_a^b f (x)dx. 
-// Subsequent calls with n=2,3,... (in that sequential order) will 
-// improve the accuracy by adding 2^(n-2) additional interior points. 
-{
-	double x, tnm, sum, del; 
-	static double s;
-	int it, j;
-	if (n == 1) {
-		s = 0.5*(b-a) * (dist_PDFProb (d, a) + dist_PDFProb (d, b));
-		return s;
-	} else {
-		for (it=1, j=1; j<n-1; j++) 
-			it <<= 1;
-		tnm = it;
-		del = (b-a) / tnm; 
-		x = a + 0.5*del;
-		for (sum=0.0, j=1; j<=it; j++, x+=del) 
-			sum += dist_PDFProb (d, x); 
-		s = 0.5 * (s + (b-a) * sum/tnm);
-		return s;
-	} 
-}
-
-#define ITMAX 	100 
-#define EPS2 	3.0e-7 
-#define FPMIN 	1.0e-30
-
-double func_gammq (
-	double a, 
+static double func_GammaPSeries (
+	double a,
 	double x)
-// Returns the incomplete gamma function Q(a, x) = 1 − P (a, x)
 {
-	if (x < 0.0 || a <= 0.0) 
-		io_PrintErr (ERR, "invalid parameters in"
-			" func_gammq"); 
-
-	void gcf (double *gammcf, double a, double x, double *gln); 
-	void gser (double *gamser, double a, double x, double *gln);
-
-	double gamser, gammcf, gln;
-
-	if (x < a + 1.0) { 
-		gser (&gamser, a, x, &gln); 
-		return 1.0 - gamser;
-	} else { 
-		gcf (&gammcf, a, x, &gln); 
-		return gammcf;
-	} 
+	/* P(a, x) = x^a e^-x / Gamma(a+1) * sum_n x^n / ((a+1)...(a+n)) */
+	int n;
+	double term = 1.0 / a, sum = term;
+	for (n=1; n<FUNC_ITMAX; n++) {
+		term *= x / (a + n);
+		sum += term;
+		if (fabs (term) < fabs (sum) * FUNC_EPS)
+			break;
+	}
+	return sum * exp (-x + a * log (x) - lgamma (a));
 }
 
-float gammln (
-	double xx) 
-// Returns the value ln[Γ(xx)] for xx > 0
+static double func_GammaQFraction (
+	double a,
+	double x)
 {
-	int j;
-	double x, y, tmp, ser;
-	
-	static double cof[6]={76.18009172947146, -86.50532032941677,
-	24.01409824083091, -1.231739572450155,
-	0.1208650973866179e-2, -0.5395239384953e-5}; 
-	
-	y = x = xx;
-	tmp = x + 5.5;
-	tmp -= (x+0.5) * log (tmp); 
-	ser = 1.000000000190015;
-	for (j=0; j<=5; j++) 
-		ser += cof[j] / ++y; 
-	return -tmp + log (2.5066282746310005*ser / x);
-}
-
-void gcf (
-	double *gammcf, 
-	double a, 
-	double x, 
-	double *gln)
-// Returns the incomplete gamma function Q(a, x) evaluated by 
-// its continued fraction representation as gammcf 
-// Also returns lnΓ(a) as gln
-{
+	/* Q(a, x) through its continued fraction, evaluated with Lentz's method */
 	int i;
-	double an, b, c, d, del, h;
-	
-	*gln = gammln (a);
-	b = x + 1.0 - a;
-	c = 1.0 / FPMIN;
-	d = 1.0 / b;
-	h = d;
-
-	for (i=1; i<=ITMAX; i++) {
-		an = -i * (i-a);
+	double an, b = x + 1.0 - a, c = 1.0 / FUNC_TINY, d = 1.0 / b, h = d, del;
+	for (i=1; i<FUNC_ITMAX; i++) {
+		an = -i * (i - a);
 		b += 2.0;
 		d = an * d + b;
-		if (fabs (d) < FPMIN)
-			d = FPMIN;
+		if (fabs (d) < FUNC_TINY) d = FUNC_TINY;
 		c = b + an / c;
-		if (fabs (c) < FPMIN)
-			c = FPMIN;
+		if (fabs (c) < FUNC_TINY) c = FUNC_TINY;
 		d = 1.0 / d;
 		del = d * c;
 		h *= del;
-		if (fabs (del-1.0) < EPS2) 
+		if (fabs (del - 1.0) < FUNC_EPS)
 			break;
 	}
-
-	if (i > ITMAX) 
-		io_PrintError (ERR, "a too large, ITMAX too small in"
-			" gcf"); 
-	*gammcf = exp (-x + a * log (x) - *gln) * h; 
+	return exp (-x + a * log (x) - lgamma (a)) * h;
 }
 
-void gser (
-	double *gamser, 
-	double a, 
-	double x, 
-	double *gln)
-// Returns the incomplete gamma function P (a, x) evaluated by 
-// its series representation as gamser
-// Also returns lnΓ(a) as gln
+double func_gammq (
+	double a,
+	double x)
 {
-	if (x <= 0.0)
+	if (x < 0.0 || a <= 0.0)
 		io_PrintErr (ERR, "invalid parameters in"
-			" gser");  
-
-	int n;
-	double sum, del, ap;
-
-	*gln = gammln (a); 
-
-	ap = a;
-	del = sum = 1.0 / a;
-	for (n=1; n<=ITMAX; n++) {
-		++ap;
-		del *= x / ap;
-		sum += del;
-		if (fabs (del) < fabs (sum) * EPS2) {
-			*gamser = sum * exp (-x + a * log (x) - *gln);
-			return; 
-		}
-	}
-	io_PrintError (ERR, "a too large, ITMAX too small in"
-		" gser"); 
+			" func_gammq");
+	if (x == 0.0)
+		return 1.0;
+	if (x < a + 1.0)
+		return 1.0 - func_GammaPSeries (a, x);
+	return func_GammaQFraction (a, x);
 }
+
 
 long func_GCDR (long a, long b)
 {
