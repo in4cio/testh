@@ -55,4 +55,7 @@ install(EXPORT TestHTargets NAMESPACE TestH:: DESTINATION ${CMAKE_INSTALL_LIBDIR
 if(TESTH_BUILD_DEMO AND UNIX)
   add_executable(testh_baseline tools/baseline.c)
   target_link_libraries(testh_baseline PRIVATE testh)
+  add_executable(testh_benchmark tools/benchmark.c)
+  target_link_libraries(testh_benchmark PRIVATE testh)
+  target_compile_definitions(testh_benchmark PRIVATE _POSIX_C_SOURCE=200809L)
 endif()
