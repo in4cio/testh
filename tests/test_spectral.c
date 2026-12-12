@@ -76,6 +76,9 @@ int main (void)
 		CHECK (spec_LocalWhittle (x, n, 0.65, &est, &se) == SPEC_OK);
 		CHECK_NEAR (se, 1.0 / (2.0 * sqrt (floor (pow (n, 0.65)))), 1e-12);
 		CHECK_NEAR (est, h, 4.0 * se);
+		CHECK (spec_Gph (x, n, 0.65, &est, &se) == SPEC_OK);
+		CHECK (se > 0.02 && se < 0.05);
+		CHECK_NEAR (est, h, 4.0 * se);
 	}
 
 	CHECK_DONE ();

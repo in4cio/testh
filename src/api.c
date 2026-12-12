@@ -95,6 +95,7 @@ const char *th_estimator_name (th_estimator e)
 		case TH_EST_PERIODOGRAM: return "periodogram";
 		case TH_EST_WHITTLE:     return "whittle";
 		case TH_EST_LOCAL_WHITTLE: return "local-whittle";
+		case TH_EST_GPH:         return "gph";
 	}
 	return NULL;
 }
@@ -283,8 +284,13 @@ static th_status th_EstimateSpectral (th_estimator e, const double *x,
 			buf[i] = x[i] - x[i-1];
 		y = buf;
 	}
-	int rc = e == TH_EST_WHITTLE ? spec_Whittle (y, n, &h, &se)
-		: spec_LocalWhittle (y, n, o.bandwidth_exponent, &h, &se);
+	int rc;
+	if (e == TH_EST_WHITTLE)
+		rc = spec_Whittle (y, n, &h, &se);
+	else if (e == TH_EST_LOCAL_WHITTLE)
+		rc = spec_LocalWhittle (y, n, o.bandwidth_exponent, &h, &se);
+	else
+		rc = spec_Gph (y, n, o.bandwidth_exponent, &h, &se);
 	free (buf);
 	if (rc == SPEC_NOMEM)
 		return TH_ENOMEM;
@@ -318,8 +324,8 @@ th_status th_estimate (th_estimator e, const double *x, size_t n,
 	if (e == TH_EST_EBP && (o.ebp_levels < 6 || o.ebp_levels > 60))
 		return TH_EINVAL;
 
-	if (e == TH_EST_WHITTLE || e == TH_EST_LOCAL_WHITTLE) {
-		if (e == TH_EST_LOCAL_WHITTLE &&
+	if (e == TH_EST_WHITTLE || e == TH_EST_LOCAL_WHITTLE || e == TH_EST_GPH) {
+		if (e != TH_EST_WHITTLE &&
 			!(o.bandwidth_exponent > 0.0 && o.bandwidth_exponent < 1.0))
 			return TH_EINVAL;
 		return th_EstimateSpectral (e, x, n, sig, o, res);

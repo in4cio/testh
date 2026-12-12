@@ -290,3 +290,39 @@ int spec_LocalWhittle (const double *x, size_t n, double alpha,
 	*se = 1.0 / (2.0 * sqrt ((double) m));
 	return SPEC_OK;
 }
+
+int spec_Gph (const double *x, size_t n, double alpha, double *h, double *se)
+{
+	spec_Data s;
+	size_t j;
+	int rc = spec_Prepare (x, n, &s);
+	if (rc != SPEC_OK)
+		return rc;
+	size_t m = (size_t) floor (pow ((double) n, alpha));
+	if (m > s.m)
+		m = s.m;
+	if (m < 8) {
+		spec_Release (&s);
+		return SPEC_FAILED;
+	}
+
+	double mx = 0.0, my = 0.0, sxx = 0.0, sxy = 0.0;
+	for (j=0; j<m; j++) {
+		double X = -2.0 * log (2.0 * sin (0.5 * s.lambda[j]));
+		mx += X;
+		my += log (s.I[j]);
+	}
+	mx /= m;
+	my /= m;
+	for (j=0; j<m; j++) {
+		double X = -2.0 * log (2.0 * sin (0.5 * s.lambda[j])) - mx;
+		sxx += X * X;
+		sxy += X * (log (s.I[j]) - my);
+	}
+	spec_Release (&s);
+	if (!(sxx > 0.0))
+		return SPEC_FAILED;
+	*h = sxy / sxx + 0.5;
+	*se = sqrt (M_PI * M_PI / 6.0 / sxx);
+	return SPEC_OK;
+}

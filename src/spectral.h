@@ -30,4 +30,10 @@ int spec_Whittle (const double *x, size_t n, double *h, double *se);
 int spec_LocalWhittle (const double *x, size_t n, double alpha,
 	double *h, double *se);
 
+/* Geweke and Porter-Hudak (1983) log-periodogram regression over the
+ * first m = floor(n^alpha) Fourier frequencies, regressor
+ * -2 log(2 sin(lambda / 2)). SE from the log-periodogram error variance
+ * pi^2 / 6 (Robinson, 1995b). */
+int spec_Gph (const double *x, size_t n, double alpha, double *h, double *se);
+
 #endif
