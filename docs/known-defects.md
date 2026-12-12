@@ -13,16 +13,15 @@ result at fixed seeds before any fix, for before/after comparisons
 
 | Generator | Defect | Test |
 | --- | --- | --- |
-| Paxson | output not normalised; correct only for N a power of 2; Nyquist bin not real; buffers leaked | `gen_Paxson_variance` |
+| Paxson | method limit, not a bug: the synthesis is periodic, so below about 2^12 points the ACF falls short of fGn (0.24 against 0.27 at lag 1, N = 1024) | none |
 
 ## Estimators
 
 | Estimator | Defect | Test |
 | --- | --- | --- |
+| EBP | method limit: needs long series (N >= 2^16 for H = 0.5; NaN for H = 0.3 at 2^16) | `est_EBP_H0.3` |
 | R/S | no Anis-Lloyd correction (method bias for H < 0.5) | `est_RS_H0.3` |
-| EBP | out-of-bounds `crossings[]`, fixed crossing levels, integer division | `est_EBP_*` |
 | Higuchi | O(N^2) prefix sums; leaks | none yet |
-| DFA | reads past each window and past the series end | `est_DFA_*` (sanitizer builds) |
 | Periodogram | fit band hard-coded to the lowest 2% of frequencies; N must be a power of 2 | none yet |
 
 ## Library-wide

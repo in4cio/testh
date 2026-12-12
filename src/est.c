@@ -299,110 +299,109 @@ double est_AbsoluteMomentsTime (
 }
 
 
-static double est_CrossingLines (
-	double 	delta,
-	int 	k)
-{
-	return (double) delta * pow (2, k);
-}
-
 double est_EmbeddedBranchingProcess (
 	proc_Process 	*pr,
 	int 			K)
 {
-	if (pr->points == NULL || proc_CheckPoints (pr->points) == ERR)
+	/*
+	 * Embedded branching process / crossing tree estimator (Jones and Shen,
+	 * 2004). Work on the fBm path B. For a base size delta and levels
+	 * k = 0..K-1, a level-k crossing ends when B first moves a distance
+	 * delta 2^k away from the grid point where the previous one ended. Each
+	 * level-k crossing contains on average 2^(1/H) level-(k-1) crossings, so
+	 * with N_k the number of level-k crossings,
+	 *     H = log 2 / log (sum N_{k-1} / sum N_k)
+	 * over the levels used. delta is the standard deviation of the
+	 * increments. A sampled path overshoots the grid at small sizes, which
+	 * biases the ratio down (for Brownian motion the level ratios are 2.9,
+	 * 3.1, 3.3, 3.6, 3.7 for sizes 2 to 16 delta, against 4 in theory), so
+	 * only crossings of size >= 16 delta enter the numerator, and levels with
+	 * fewer than 10 crossings are left out of the denominator. The estimator
+	 * therefore needs long series, especially for small H.
+	 */
+	if (pr == NULL || pr->points == NULL ||
+		proc_CheckPoints (pr->points) == ERR || K < 6)
 		io_PrintErr (ERR, "invalid parameters in"
 			" est_EmbeddedBranchingProcess");
-	
+
 	clock_t c;
 	util_TimeIt (&c);
 	est_Init (pr, TestH_EBP, OFF, -1);
- 
-	int p, k;
-	int *crossings;
-	double line, lastLineCrossed;
-	// double delta;
-	double *crossingLines;
 
-	proc_Points *fGmPoints = pr->points;
+	proc_Points *pts = pr->points;
+	long n = (long) pts->size, t;
+	int k;
+	double *path = (double*) util_MemMalloc (n * sizeof (double));
+	double inc_sd = 0.0, inc_mean = 0.0;
 
-	if (pr->points->typeOfSignal == TestH_fGn) {
-		 //delta = pr->points->stdDev;
-		 //fGmPoints = proc_fractionalBrownianMotion (pr->points);
-		// not supposed to be commented
-	}
-	else if (pr->points->typeOfSignal == TestH_fBm) {
-		proc_Points* fGnPoints = NULL; // = proc_fractionalGaussianNoise (pr->points);
-		// not supposed to be commented
-		// delta = fGnPoints->stdDev;
-		util_MemFree (fGnPoints);
-	}
-
-	stat_StdDeviation (fGmPoints);
-
-	lastLineCrossed = DBL_MAX;
-	crossings = (int*) util_MemCalloc (K, sizeof (int));
-	crossingLines = (double*) util_MemMalloc (K * sizeof (double));
-
-	for (k=1; k<=K; k++) {
-		crossingLines[k-1] = est_CrossingLines(2, k);
-		fprintf (stdout, "line %d: %lf\n", k, crossingLines[k-1]);
+	if (pts->typeOfSignal == TestH_fGn) {
+		path[0] = pts->points[0];
+		for (t=1; t<n; t++)
+			path[t] = path[t-1] + pts->points[t];
+		for (t=0; t<n; t++)
+			inc_mean += pts->points[t];
+		inc_mean /= n;
+		for (t=0; t<n; t++)
+			inc_sd += (pts->points[t] - inc_mean) * (pts->points[t] - inc_mean);
+		inc_sd = sqrt (inc_sd / n);
+	} else {
+		for (t=0; t<n; t++)
+			path[t] = pts->points[t];
+		for (t=1; t<n; t++)
+			inc_mean += path[t] - path[t-1];
+		inc_mean /= (n - 1);
+		for (t=1; t<n; t++) {
+			double d = path[t] - path[t-1] - inc_mean;
+			inc_sd += d * d;
+		}
+		inc_sd = sqrt (inc_sd / (n - 1));
 	}
 
-	fprintf (stdout, "\n");
-	for (p=1; p<fGmPoints->size; p++) {
-		for (k=1; k<=K; k++) {
-			line = crossingLines[k-1];
-			if (((fGmPoints->points[p-1] <= line &&
-					fGmPoints->points[p] >= line) ||
-				(fGmPoints->points[p-1] >= line &&
-					fGmPoints->points[p] <= line)) &&
-				line != lastLineCrossed) {
-					
-					//fprintf (stdout, "point %d crossed line %lf: %lf --> %lf\n",
-					//	p, line, fGmPoints->points[p-1], fGmPoints->points[p]);
-	
-				lastLineCrossed = line;
-				crossings[k]++;
-				break;
+	if (!(inc_sd > 0.0))
+		io_PrintErr (ERR, "constant series in"
+			" est_EmbeddedBranchingProcess");
+
+	long *crossings = (long*) util_MemCalloc (K, sizeof (long));
+	for (k=0; k<K; k++) {
+		double d = inc_sd * ldexp (1.0, k);
+		double g = path[0];
+		for (t=1; t<n; t++) {
+			double dist = path[t] - g;
+			if (fabs (dist) >= d) {
+				long steps = (long) floor (fabs (dist) / d);
+				crossings[k] += steps;
+				g += (dist > 0 ? 1.0 : -1.0) * steps * d;
 			}
 		}
+		if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF)
+			fprintf (stdout, " level %2d\tsize %10.4lf\tcrossings %ld\n",
+				k, d, crossings[k]);
 	}
 
-	fprintf (stdout, "\n");
-	int cardinalitySum = 0;
-	double uk, u = 0.0;
-	double *x, *y;
-	
-	x = (double*) util_MemMalloc (K * sizeof (double));
-	y = (double*) util_MemMalloc (K * sizeof (double));
-
-	for (k=0; k<K; k++) {
-		if (k < K - 1)
-			uk = (double) crossings[k] / crossings[k+1];
-		else
-			uk = (double) crossings[k] / crossings[k];
-		fprintf (stdout, "u_%d: %lf = %d / %d\n",
-			k+1, uk, crossings[k], crossings[k+1]);
-		
-		u += (double) crossings[k] * uk;
-		cardinalitySum += crossings[0];
-		if(crossings[k-1] != 0) 
-		x[k] = crossings[k] / crossings[k-1];
-		y[k] = pow (2, k + 1);
+	double num = 0.0, den = 0.0;
+	for (k=5; k<K; k++) {
+		if (crossings[k] < 10)
+			break;
+		num += (double) crossings[k-1];
+		den += (double) crossings[k];
 	}
 
-	u /= cardinalitySum;
-	fprintf (stdout, "\n H = log (2) / log (%lf) = %lf\n",
-		u, log (2) / log (u));
+	double H = NAN;
+	if (den > 0.0 && num > den)
+		H = log (2.0) / log (num / den);
+	else
+		io_PrintError (ERR, "too few crossings in"
+			" est_EmbeddedBranchingProcess");
 
-	reg_LeastSquareMeans (y, x, K, ON);
-	double Rsquared = reg_CoefficientOfDetermination (y, x, K);
-	dist_F (Rsquared, K);
-	
+	if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+		fprintf (stdout, "   H: log 2 / log (%.4lf)\t= %.6lf\n",
+			den > 0.0 ? num / den : NAN, H);
+
+	util_MemWr ((long) (sizeof (double) * n + sizeof (long) * K));
+	util_MemFree (path);
+	util_MemFree (crossings);
 	util_TimeWr (&c);
-
-	return log (2) / log (u);
+	return H;
 }
 
 
@@ -628,113 +627,90 @@ double est_Higuchi (
 double est_DetrendedFluctuationAnalysis (
     proc_Process    *pr)
 {
+    /*
+     * First-order DFA (Peng et al., 1994). The profile Y is the cumulative
+     * sum of x minus its mean. For each window size s, Y is cut into
+     * floor(N / s) non-overlapping windows, a least-squares line is removed
+     * from each, and F(s) is the root mean square of the residuals. For fGn,
+     * F(s) ~ s^H, so H is the slope of log F(s) against log s. Window sizes
+     * are spaced by 2^(1/8) between 4 and N / 4.
+     */
     if (proc_CheckProcess (pr) == ERR)
         io_PrintErr (ERR, "invalid proc_Process structure in"
-            " est_RescaledRangeStatistics");
-    
+            " est_DetrendedFluctuationAnalysis");
+
     clock_t c;
     util_TimeIt (&c);
 
     est_Init (pr, TestH_DFA, OFF, -1);
-    
-    //proc_Scales *scales = pr->scales;
+
     proc_Points *points = pr->points;
+    long n = (long) points->size, j, w;
+    const long minWindow = 4, maxWindow = n / 4;
 
-    double boxratio = pow(2.0, 1.0 / 8.0); 
-    int minWindow = 4;
-    int maxWindow = points->size / 4;
-    int totWindows = log10(maxWindow / (double)minWindow) / log10(boxratio) + 1.5;
+    if (maxWindow < 2 * minWindow)
+        io_PrintErr (ERR, "series too short (%ld points) in"
+            " est_DetrendedFluctuationAnalysis", n);
 
-    double *integrated;
-    double *sequence;
-    double *avgStdDeviation;
-    double *windowSizes; 
+    double *profile = (double *) util_MemMalloc (n * sizeof (double));
+    stat_Mean (points);
+    func_CumulativeSums (points->points, profile, points->mean, (int) n);
 
-    int potency = 1;
+    int maxSizes = (int) (8.0 * log2 ((double) maxWindow / minWindow)) + 2;
+    double *logS = (double *) util_MemMalloc (maxSizes * sizeof (double));
+    double *logF = (double *) util_MemMalloc (maxSizes * sizeof (double));
+    int k, nSizes = 0;
+    long prev = 0;
 
-    double stat = 0.0;
-    double size = 0.0;
-    double sumFn = 0.0;
-    double sumAux = 0.0;
+    for (k=0; k<maxSizes; k++) {
+        long sz = (long) floor (minWindow * pow (2.0, k / 8.0) + 0.5);
+        if (sz > maxWindow)
+            break;
+        if (sz == prev)
+            continue;
+        prev = sz;
 
-    int i = 0;
-    int j = 0;
-    int z = 0;
+        /* the fit is on t = 0..sz-1 in every window, so its sums are fixed */
+        double tMean = (sz - 1) / 2.0, tVar = 0.0;
+        for (j=0; j<sz; j++)
+            tVar += (j - tMean) * (j - tMean);
 
-    reg_Linear r;
-
-    sequence = (double *) util_MemCalloc(points->size, sizeof(double));
-    integrated = (double *) util_MemCalloc(points->size, sizeof(double));
-    windowSizes = (double *) util_MemCalloc(totWindows, sizeof(double));
-    avgStdDeviation = (double *) util_MemCalloc(totWindows, sizeof(double));
-
-
-    stat_Mean(points);
-    func_CumulativeSums(points->points, integrated, points->mean, points->size);
-
-
-    windowSizes[0] = minWindow;
-    for (i = 1; windowSizes[i - 1] < maxWindow; potency++) {
-        size = minWindow * pow(boxratio, potency);
-            if (size > windowSizes[i - 1]) {
-                windowSizes[i] = size;
-                i++;
-            }
-        if (i > totWindows) {
-            windowSizes[i - 1] = maxWindow;
-        }
-    }
-
-    totWindows = i;
-
-    for (i = 0; i < points->size; i++) { 
-        sequence[i] = i;
-    }
-
-    for (i = 0; i < totWindows; i++) {   
-
-        stat = (double)(points->size / windowSizes[i]) * windowSizes[i];
-        avgStdDeviation[i] = 0.0;
-        sumFn = 0.0;
-        sumAux = 0.0;
-
-        for (j = 0; j <= points->size-windowSizes[i]; j += windowSizes[i]) {  
-            r = reg_LeastSquareMeansLimited(sequence, integrated, j, j + windowSizes[i], OFF);
-
-            for (z = j; z <= j + windowSizes[i]; z++) {  
-                sumAux = integrated[z] - r.m - (r.b * z);
-                sumFn += pow( sumAux ,2);
+        long windows = n / sz;
+        double sumSq = 0.0;
+        for (w=0; w<windows; w++) {
+            const double *y = profile + w * sz;
+            double yMean = 0.0, cov = 0.0;
+            for (j=0; j<sz; j++)
+                yMean += y[j];
+            yMean /= sz;
+            for (j=0; j<sz; j++)
+                cov += (j - tMean) * (y[j] - yMean);
+            double slope = cov / tVar;
+            for (j=0; j<sz; j++) {
+                double r = y[j] - yMean - slope * (j - tMean);
+                sumSq += r * r;
             }
         }
-
-        avgStdDeviation[i] = sumFn / stat;
+        logS[nSizes] = log ((double) sz);
+        logF[nSizes] = 0.5 * log (sumSq / (windows * sz));
+        if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF)
+            fprintf (stdout, " %5ld\t\t%6.3lf\t\t%6.3lf\n",
+                sz, logS[nSizes], logF[nSizes]);
+        nSizes++;
     }
 
-    for (i = 0; i < totWindows; i++) { 
-        windowSizes[i] = log10((double)windowSizes[i]);
-        avgStdDeviation[i] = log10((double)avgStdDeviation[i]) / 2;
-    }
+    reg_Linear r = reg_LeastSquareMeansLimited (logS, logF, 0, nSizes, OFF);
+    double H = r.b;  /* reg_LeastSquareMeansLimited returns the slope in b */
 
-    r = reg_LeastSquareMeansLimited(windowSizes, avgStdDeviation, 0, totWindows, OFF);
+    if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+        fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", H);
 
-    printf("\n_______________________________\n\n");
-    printf( "\tHurst = %.4lf\n_______________________________\n\n", r.b);
-
-
-	long int mem = sizeof (sequence) * points->size +
-                sizeof (integrated) * points->size +
-				sizeof (windowSizes) * totWindows +
-                sizeof (avgStdDeviation) * totWindows;
-    util_MemWr (mem);
-
-    free(sequence);
-    free(integrated);
-    free(avgStdDeviation);
-    free(windowSizes);
-
+    util_MemWr ((long) (sizeof (double) * (n + 2 * maxSizes)));
+    util_MemFree (profile);
+    util_MemFree (logS);
+    util_MemFree (logF);
     util_TimeWr (&c);
-
-    return r.b;
+    return H;
 }
 
 

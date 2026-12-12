@@ -1,6 +1,7 @@
 /*
- * Runs one estimator on exact fGn (Hosking, fixed seed) and checks that the
- * estimate is finite and close to the target.
+ * Runs one estimator on exact fGn (fixed seed) and checks that the estimate
+ * is finite and close to the target. Most estimators get 4096 points from
+ * Hosking; EBP needs long series and gets 65536 points from Davies-Harte.
  *   usage: test_estimator <estimator id> <H>
  */
 #include "check.h"
@@ -23,7 +24,9 @@ int main (int argc, char *argv[])
 	double h = atof (argv[2]), hat = NAN;
 
 	rng_Seed (2026);
-	proc_Process *p = gen_Hosking (N, h, TestH_fGn);
+	proc_Process *p = e == TestH_EBP
+		? gen_DaviesHart (65536, h, TestH_fGn)
+		: gen_Hosking (N, h, TestH_fGn);
 	proc_ScalesConfig *conf = proc_CreateScalesConfig (TestH_POW, 2, 9, 2);
 	proc_CreateScales (p, conf);
 
@@ -31,7 +34,7 @@ int main (int argc, char *argv[])
 		case TestH_RS:   hat = est_RescaledRangeStatistics (p); break;
 		case TestH_VT:   hat = est_VarianceTime (p); break;
 		case TestH_AMT:  hat = est_AbsoluteMomentsTime (p, 1); break;
-		case TestH_EBP:  hat = est_EmbeddedBranchingProcess (p, 8); break;
+		case TestH_EBP:  hat = est_EmbeddedBranchingProcess (p, 24); break;
 		case TestH_HEAF: hat = est_AutocorrelationFunction (p); break;
 		case TestH_HIG:  hat = est_Higuchi (p); break;
 		case TestH_DFA:  hat = est_DetrendedFluctuationAnalysis (p); break;
