@@ -950,102 +950,89 @@ proc_Process* gen_DaviesHart (
 	double 	H,
 	tosig 	sig)
 {
-
-	if (N <= 0 || (sig != TestH_fGn && sig != TestH_fBm) || 
+	/*
+	 * Exact fGn by circulant embedding (Davies and Harte, 1987; Wood and
+	 * Chan, 1994). The N x N Toeplitz covariance of unit-variance fGn is
+	 * embedded in an M x M circulant with M the smallest power of two
+	 * >= 2(N - 1), whose eigenvalues are the FFT of its first row. A complex
+	 * Gaussian vector scaled by sqrt(eigenvalue / M) is transformed back, and
+	 * its first N real values are exact fGn. The eigenvalues of this
+	 * embedding are non-negative for fGn for every H in (0, 1) (Craigmile,
+	 * 2003); a negative one beyond rounding is reported as an error.
+	 */
+	if (N <= 0 || (sig != TestH_fGn && sig != TestH_fBm) ||
 		io_CheckH (H) == ERR)
-	    io_PrintErr (ERR, "invalid parameters in" 
-	    	" gen_DaviesHart");
+		io_PrintErr (ERR, "invalid parameters in"
+			" gen_DaviesHart");
 
 	clock_t c;
 	util_TimeIt (&c);
-
 	gen_PrintHeader (TestH_DavHart);
 
-	double *points = util_MemMalloc (N * sizeof (double));
-	
-    double L = 1.0; // Lenght of realization
-    double scale = L / N;
+	long i, M = 1, half;
+	double *points = (double*) util_MemMalloc (N * sizeof (double));
 
-    double *rowComponent;
+	while (M < 2 * ((long) N - 1))
+		M *= 2;
+	if (M < 2)
+		M = 2;
+	half = M / 2;
 
-    int i = 0;
-    int j = 0;
+	func_complexNumber *w   = util_MemCalloc (M, sizeof (func_complexNumber));
+	func_complexNumber *tmp = util_MemCalloc (M, sizeof (func_complexNumber));
 
-    func_complexNumber *complexVec = util_MemCalloc (N * 2, sizeof(func_complexNumber));
-    func_complexNumber *tmpComplexVec =  util_MemCalloc (N * 2, sizeof(func_complexNumber));
+	/* first row of the circulant: gamma(0..M/2), then mirrored */
+	for (i=0; i<=half; i++)
+		w[i].real = stat_Covariance ((int) i, H);
+	for (i=half+1; i<M; i++)
+		w[i].real = w[M - i].real;
 
-    rowComponent =  util_MemMalloc (N * sizeof(double));
+	func_FastFourierTransform (w, (int) M, tmp);
 
+	double lmax = 0.0;
+	for (i=0; i<M; i++)
+		if (w[i].real > lmax)
+			lmax = w[i].real;
+	for (i=0; i<M; i++) {
+		double l = w[i].real;
+		if (l < 0.0) {
+			if (l < -1e-10 * lmax)
+				io_PrintErr (ERR, "negative eigenvalue %g in"
+					" gen_DaviesHart (H = %g, N = %d)", l, H, N);
+			l = 0.0;
+		}
+		w[i].real = l;
+	}
 
+	/* Hermitian-symmetric complex Gaussian vector with variances lambda / M */
+	double l0 = w[0].real, lh = w[half].real;
+	w[0].real = sqrt (l0 / M) * dist_GaussPolar ();
+	w[0].imag = 0.0;
+	w[half].real = sqrt (lh / M) * dist_GaussPolar ();
+	w[half].imag = 0.0;
+	for (i=1; i<half; i++) {
+		double s = sqrt (w[i].real / (2.0 * M));
+		w[i].real = s * dist_GaussPolar ();
+		w[i].imag = s * dist_GaussPolar ();
+		w[M - i].real =  w[i].real;
+		w[M - i].imag = -w[i].imag;
+	}
 
-    if (H == 0.5) {
-        for (i = 0; i < N; i++) {
-            points[i] = dist_GaussPolar();
-        }
-    }
-    else {
+	func_FastFourierTransform (w, (int) M, tmp);
 
-        for (i = 0; i < N; i++) {
-            rowComponent[i] = stat_Covariance(i+1, H);
-        }
-
-
-        for (i = 0; i < N * 2; i++) {
-        	if (i == 0) {
-        		complexVec[i].real = 1.0;
-        	}
-        	else if (i >= 1 && i <= N-1) {
-        		complexVec[i].real = rowComponent[i-1];
-        	}
-        	else if (i == N) {
-        		j = N-2;
-        		complexVec[i].real = 0.0;
-        	}
-        	else if (i > N) {
-        		complexVec[i].real = rowComponent[j];
-        		j--;
-        	}
-        }
-
-
-        func_FastFourierTransform(complexVec, N * 2, tmpComplexVec);
-
-        for (i = 0; i < N * 2; i++) {
-            if (complexVec[i].real < 0) {
-            	complexVec[i].real  = 0.00000001;
-            }
-
-            if (i == 0) {
-                complexVec[i].real = sqrt((complexVec[i].real) / (2.0 * N)) * dist_GaussPolar();
-            }
-            else if (i < N) {
-                complexVec[i].real = sqrt((complexVec[i].real) / (4.0 * N)) * (dist_GaussPolar() + 1 * dist_GaussPolar());
-            }
-            else if (i == N) {
-                complexVec[i].real = sqrt((complexVec[i].real) / (2.0 * N)) * dist_GaussPolar();
-            }
-            else {
-                complexVec[i].real = sqrt((complexVec[i].real) / (4.0 * N)) * (dist_GaussPolar() - 1 * dist_GaussPolar());
-            }
-        }
-
-		func_FastFourierTransform(complexVec, N*2, tmpComplexVec);
-
-        for (j = 0; j < N; j++) {
-            points[j] = complexVec[j].real * scale;
-        }
-
-    }
+	for (i=0; i<N; i++)
+		points[i] = w[i].real;
+	if (sig == TestH_fBm)
+		for (i=1; i<N; i++)
+			points[i] += points[i-1];
 
 	proc_Process *pr = proc_CreateProcess ("DaviesHarte", points, NULL, N, sig);
 
-	long int mem = sizeof (points);
+	long int mem = sizeof (double) * N + 2 * sizeof (func_complexNumber) * M;
 	util_MemWr (mem);
 	util_MemFree (points);
-	util_MemFree (rowComponent);
-	//util_MemFree (complexVec);
-	//util_MemFree (tmpComplexVec);
+	util_MemFree (w);
+	util_MemFree (tmp);
 	util_TimeWr (&c);
 	return pr;
 }
-

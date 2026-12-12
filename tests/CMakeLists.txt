@@ -23,6 +23,13 @@ foreach(id 0 4 5 6)
   endforeach()
 endforeach()
 
+# Lengths that are not powers of two (Davies-Harte embeds in a larger circulant)
+foreach(n 1000 3001)
+  foreach(check variance acf fbm)
+    add_test(NAME gen_DaviesHarte_${check}_N${n} COMMAND test_generator 6 ${check} ${n})
+  endforeach()
+endforeach()
+
 # Estimator ids (include/est.h): 1 R/S, 2 VT, 3 AMT, 4 EBP, 5 HEAF,
 # 6 Higuchi, 7 DFA, 8 Periodogram
 set(EST_NAMES _ RS VT AMT EBP HEAF Higuchi DFA Periodogram)
