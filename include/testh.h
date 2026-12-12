@@ -62,7 +62,8 @@ typedef enum {
 	TH_EST_PERIODOGRAM = 8,    /* log-periodogram slope */
 	TH_EST_WHITTLE = 9,        /* Whittle maximum likelihood, fGn model; gives SE */
 	TH_EST_LOCAL_WHITTLE = 10, /* Robinson's semiparametric local Whittle; gives SE */
-	TH_EST_GPH = 11            /* Geweke-Porter-Hudak log-periodogram regression; gives SE */
+	TH_EST_GPH = 11,           /* Geweke-Porter-Hudak log-periodogram regression; gives SE */
+	TH_EST_WAVELET = 12        /* Abry-Veitch wavelet regression; gives SE */
 } th_estimator;
 
 typedef struct {
@@ -73,13 +74,17 @@ typedef struct {
 } th_gen_options;
 
 typedef struct {
-	int scale_min_log2;        /* RS, VT, AMT, periodogram: smallest block 2^min */
-	int scale_max_log2;        /* largest block 2^max; 0 picks the largest with
-	                            * at least 8 blocks */
+	int scale_min_log2;        /* RS, VT, AMT, periodogram: smallest block 2^min;
+	                            * TH_EST_WAVELET: first octave j1 */
+	int scale_max_log2;        /* largest block 2^max (last octave j2); 0 picks
+	                            * the largest with at least 8 blocks
+	                            * (8 wavelet coefficients) */
 	int moment;                /* TH_EST_AMT: order of the absolute moment */
 	int ebp_levels;            /* TH_EST_EBP: crossing levels to count */
 	double bandwidth_exponent; /* TH_EST_LOCAL_WHITTLE, TH_EST_GPH: use the lowest
 	                            * n^exponent Fourier frequencies, 0 < e < 1 */
+	int wavelet_moments;       /* TH_EST_WAVELET: Daubechies vanishing moments,
+	                            * 1..4; default 1 (Haar), see docs/known-defects.md */
 } th_est_options;
 
 typedef struct {

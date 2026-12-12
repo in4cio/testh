@@ -13,7 +13,7 @@ option(BUILD_SHARED_LIBS "Build TestH as a shared library" OFF)
 set(TESTH_SOURCES
   src/batt.c src/dist.c src/est.c src/func.c src/gen.c src/io.c
   src/proc.c src/reg.c src/rng.c src/sim.c src/stat.c src/util.c
-  src/api.c src/gauss.c src/spectral.c)
+  src/api.c src/gauss.c src/spectral.c src/wavelet.c)
 
 add_library(testh ${TESTH_SOURCES})
 add_library(TestH::testh ALIAS testh)
