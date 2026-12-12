@@ -13,9 +13,6 @@ result at fixed seeds before any fix, for before/after comparisons
 
 | Generator | Defect | Test |
 | --- | --- | --- |
-| Gaussian | `TestH_fBm` output exits with "invalid proc_Process structure" | `gen_Gaussian_fbm` |
-| Hosking | fBm path feeds cumulated values back into the fGn recursion; first sample fixed at 0 | `gen_Hosking_fbm` |
-| 3SPG | fBm path cumulates the running state in place; variance written two different ways (`sqrt(2p(1-p))` vs `sqrt(2p(2-2p))`) | `gen_3SPG_fbm` |
 | Paxson | output not normalised; correct only for N a power of 2; Nyquist bin not real; buffers leaked | `gen_Paxson_variance` |
 
 ## Estimators

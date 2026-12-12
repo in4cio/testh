@@ -348,8 +348,9 @@ proc_Process* gen_Gaussian (
 	for (p=0; p<N; p++)
 		points[p] = dist_GaussBoxMuller ();
 
-	proc_Process *pr = proc_CreateProcess ("Gaussian", points, NULL, N, sig);
-	
+	proc_Process *pr = proc_CreateProcess ("Gaussian", points, NULL, N,
+		TestH_fGn);
+
 	if (sig == TestH_fBm)
 		proc_FractionalBrownianMotion (pr);
 	
@@ -599,7 +600,8 @@ proc_Process* gen_SimpleSelfSimilarProcessGenerator (
 					prevPoints[i] = dist_GaussBoxMuller ();
 				else {
 					pastPoint = mirroredLevel[i] * prevPoints[i];
-					var = sqrt (2 * prob * (1 - prob));
+					/* (2p-1)^2 + 4p(1-p) = 1 keeps unit variance */
+					var = sqrt (2 * prob * (2 - 2 * prob));
 					prevPoints[i] = (var * dist_GaussBoxMuller ()) + 
 								(pastPoint * (2 * prob - 1));
 				}
@@ -634,11 +636,12 @@ proc_Process* gen_SimpleSelfSimilarProcessGenerator (
 			}
 		}
 
+		/* point is the generator's running state: cumulate a copy */
 		if (sig == TestH_fBm) {
-			point 	 += prevPoint;
-			prevPoint = point;
-		}
-		points[p] = point;
+			prevPoint += point;
+			points[p] = prevPoint;
+		} else
+			points[p] = point;
 	}
 
 	proc_Process *pr = proc_CreateProcess ("SimpleSelfSimilarProcessGenerator", 
@@ -674,7 +677,7 @@ proc_Process* gen_Hosking (
 
 	int 	p;
 	long 	i, j;
-	double 	v, point, prevPoint = 0;
+	double 	v, point;
 
 	double *phi = (double *) util_MemMalloc (N * sizeof(double));
 	double *psi = (double *) util_MemMalloc (N * sizeof(double));
@@ -685,7 +688,9 @@ proc_Process* gen_Hosking (
 	phi[0] = 0;
 	for (i=0; i<N; i++)
 		cov[i] = stat_Covariance (i, h);
-	points[0] = 0.0; // dist_GaussBoxMuller ();
+	/* points holds the fGn the recursion needs; the fBm, if asked for, is
+	 * accumulated separately at the end */
+	points[0] = dist_GaussBoxMuller ();
 	for(p=1; p<N; p++){
 		phi[p-1] = cov[p];
 		for (j=0; j<p-1; j++) {
@@ -701,13 +706,11 @@ proc_Process* gen_Hosking (
 		for (j=0; j<p; j++) 
 			point += phi[j] * points[p-j-1];
 		point += sqrt (v) * dist_GaussBoxMuller ();
-
-		if (sig == TestH_fBm) {
-			point = prevPoint + point;
-			prevPoint = point;        	
-		}
 		points[p] = point;
 	}
+	if (sig == TestH_fBm)
+		for (p=1; p<N; p++)
+			points[p] += points[p-1];
 
 	proc_Process *pr = proc_CreateProcess ("Hosking", points, NULL, N, sig);
 

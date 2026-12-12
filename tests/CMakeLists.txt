@@ -32,6 +32,12 @@ foreach(id 1 2)
 endforeach()
 add_test(NAME gen_AggRenewal_variance COMMAND test_generator 1 variance)
 
+# The hierarchical generators also produce unit-variance noise
+foreach(id 2 3)
+  list(GET GEN_NAMES ${id} name)
+  add_test(NAME gen_${name}_variance COMMAND test_generator ${id} variance)
+endforeach()
+
 # Lengths that are not powers of two (Davies-Harte embeds in a larger circulant)
 foreach(n 1000 3001)
   foreach(check variance acf fbm)
