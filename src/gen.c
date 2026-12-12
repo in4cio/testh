@@ -367,58 +367,56 @@ proc_Process* gen_AggRenewal (
 	int 	xm,
 	tosig 	sig)
 {
-	if (N <= 0 || ren <= 0 || xm <= 0 || 
-		(sig != TestH_fGn && sig != TestH_fBm) ||  
-		io_CheckH (h) == ERR)
+	/*
+	 * Superposition of ren on/off sources with Pareto(xm, alpha) on and off
+	 * periods (Willinger et al., 1997). With 1 < alpha < 2 the aggregate is
+	 * asymptotically self-similar with H = (3 - alpha) / 2, so
+	 * alpha = 3 - 2H and only 0.5 < H < 1 is possible. Each source starts on
+	 * or off with probability 1/2; durations are rounded down to whole time
+	 * steps (at least 1). The aggregate is normalised to zero mean and unit
+	 * variance.
+	 */
+	if (N <= 0 || ren <= 0 || xm <= 0 ||
+		(sig != TestH_fGn && sig != TestH_fBm) ||
+		io_CheckH (h) == ERR || h <= 0.5)
 		  io_PrintErr (ERR, "invalid parameters in"
-			  " gen_AggRenewal");
-	
+			  " gen_AggRenewal (needs 0.5 < H < 1)");
+
 	clock_t c;
 	util_TimeIt (&c);
 	gen_PrintHeader (TestH_AR);
 
-	int 	d, s;
-	int 	*on, *off;
-	double 	*agg; 
+	const double alpha = 3.0 - 2.0 * h;
+	int 	s;
+	long 	t, d, end;
+	double 	*agg = (double*) util_MemCalloc (N, sizeof (double));
 
-	on 	= (int*)    util_MemCalloc (ren, sizeof (int));
-	off	= (int*)    util_MemCalloc (ren, sizeof (int));
-	agg	= (double*) util_MemCalloc (N,   sizeof (double));
-
+	/* fill each source's on periods directly: O(N + number of periods) */
 	for (s=0; s<ren; s++) {
-		if (rng_Uniform () > 0.5) // flip a coin
-			on[s] = (int) dist_ParetoInv (xm, h);
-		off[s] = (int) dist_ParetoInv (xm, h);
-	}
-
-	for (d=0; d<N; d++) {
-		for (s=0; s<ren; s++) {
-			if (on[s] > 0) {
-				agg[d] += 1.0;
-				on[s]--;
-			} else { // if (off[s] > 0) 
-				off[s]--;
-				if (off[s] == 0) {
-					on[s]  = (int) dist_ParetoInv (xm, 3.0-2.0*h);
-					off[s] = (int) dist_ParetoInv (xm, 3.0-2.0*h);
-				}
-			}
+		int on = rng_Uniform () < 0.5;
+		for (t=0; t<N; ) {
+			double len = dist_ParetoInv (xm, alpha);
+			d = len >= (double) N ? N : (long) len;
+			if (d < 1)
+				d = 1;
+			end = t + d < N ? t + d : N;
+			if (on)
+				for (; t<end; t++)
+					agg[t] += 1.0;
+			else
+				t = end;
+			on = !on;
 		}
 	}
-	
-	proc_Process *pr = proc_CreateProcess ("AggRenewal", agg, NULL, N, 
-		sig);
-	
+
+	proc_Process *pr = proc_CreateProcess ("AggRenewal", agg, NULL, N,
+		TestH_fGn);
+
 	proc_Normalize (pr);
 	if (sig == TestH_fBm)
 		proc_FractionalBrownianMotion (pr);
-	
-	long int mem = sizeof (agg) * N +
-				sizeof (on)  * ren +
-				sizeof (off) * ren;
-	util_MemWr (mem);
-	util_MemFree (on);
-	util_MemFree (off);
+
+	util_MemWr ((long) (sizeof (double) * N));
 	util_MemFree (agg);
 	util_TimeWr (&c);
 	return pr;
@@ -467,11 +465,14 @@ proc_Process* gen_fBmSequentialGenerationAlgorithm (
 	int 	scale_no,
 	tosig 	sig)
 {
+	/* the persistence probabilities 2^(2H-2) and the variance recursion
+	 * are only valid for persistent processes, H >= 0.5 (Inacio et al.,
+	 * 2012); for H < 0.5 the output becomes NaN */
 	if (N <= 0 || !io_CheckPowerOfTwo (scale_no) ||
 		(sig != TestH_fGn && sig != TestH_fBm) ||
-		io_CheckH (h) == ERR)
+		io_CheckH (h) == ERR || h < 0.5)
 		  io_PrintErr (ERR, "invalid parameters in"
-			  " gen_fBmSequentialGenerationAlgorithm");
+			  " gen_fBmSequentialGenerationAlgorithm (needs 0.5 <= H < 1)");
 
 	clock_t c;
 	util_TimeIt (&c);

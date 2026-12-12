@@ -1,7 +1,8 @@
 /*
  * Checks one generator against theory, without using any estimator.
  *   usage: test_generator <generator id> <check> [N]
- * check is one of: reproducible, fbm, variance, acf
+ * check is one of: reproducible, fbm, variance, acf, lowh
+ * (lowh asks for H = 0.3, which some generators must reject by exiting)
  */
 #include "check.h"
 #include "gen.h"
@@ -54,6 +55,12 @@ int main (int argc, char *argv[])
 		N = atoi (argv[3]);
 	int i;
 	double h = (g == TestH_Gaussian) ? 0.5 : H;
+	if (strcmp (what, "lowh") == 0) {
+		proc_Process *b = make (g, N, 0.3, TestH_fGn, 2026);
+		for (i=0; i<N; i++)
+			CHECK (isfinite (b->points->points[i]));
+		CHECK_DONE ();
+	}
 
 	proc_Process *a = make (g, N, h, TestH_fGn, 2026);
 	CHECK (a != NULL && a->points->size == N);
