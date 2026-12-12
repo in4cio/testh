@@ -40,18 +40,35 @@ int main (void) {
 
 ```
 
-# Dependencies and Usage
+# Building
 
-A `Makefile` is used to define dependencies and linkages of the library at compile time. The file `src/test.c` provides several usage examples of the library and contains the `main` function of a program that can be modified as one sees fit. 
+TestH builds with CMake 3.16 or later and any C11 compiler.
 
-The object creation output and the binary output of the compilation, as defined in the `Makefile`, is respectively the following: 
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build
+```
 
-* `src/obj/`; and
-* `bin/test`.
+This produces the library `libtesth`, the demo program `build/testh_demo` (from `src/test.c`) and the test suite. Useful options:
 
-The following command needs to be issued at a command line whose current working directory is `src/` in order to compile and run the program:
+* `-DTESTH_SANITIZE=ON` builds with AddressSanitizer and UBSan;
+* `-DBUILD_SHARED_LIBS=ON` builds a shared library;
+* `cmake --install build --prefix <dir>` installs the headers under `include/testh` and a CMake package (`find_package(TestH)`, target `TestH::testh`).
 
-* `make clean; make; make run`.
+The old `src/Makefile` still works for the demo program.
+
+# Reproducibility
+
+Call `rng_Seed (uint64_t seed)` before generating to make every draw reproducible. Without it the generator is seeded from the `TESTH_SEED` environment variable when set, and from the clock otherwise. The uniform generator is xoshiro256\*\*.
+
+# Status
+
+TestH is being modernised. Known defects in the 2018 code are listed in [docs/known-defects.md](docs/known-defects.md); the tests that show them are expected to fail until each is fixed.
+
+# License
+
+TestH is released under the [MIT License](LICENSE).
 
 # References and Materials
 
