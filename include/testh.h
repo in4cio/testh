@@ -45,7 +45,10 @@ typedef enum {
 	TH_GEN_3SPG = 3,           /* simple self-similar sequences generator */
 	TH_GEN_HOSKING = 4,        /* exact, Durbin-Levinson, O(n^2) */
 	TH_GEN_PAXSON = 5,         /* approximate spectral synthesis, O(n log n) */
-	TH_GEN_DAVIES_HARTE = 6    /* exact circulant embedding, O(n log n) */
+	TH_GEN_DAVIES_HARTE = 6,   /* exact circulant embedding, O(n log n) */
+	TH_GEN_CHOLESKY = 7,       /* exact, dense Cholesky, O(n^3); n <= 4096
+	                            * (about 10 s at n = 4096): a reference */
+	TH_GEN_ARFIMA = 8          /* ARFIMA(1, d, 1) with d = h - 1/2 */
 } th_generator;
 
 typedef enum {
@@ -62,6 +65,8 @@ typedef enum {
 typedef struct {
 	int renewal_sources;       /* TH_GEN_RENEWAL: number of on/off sources */
 	int levels;                /* TH_GEN_FBM_SGA (power of two) and TH_GEN_3SPG */
+	double arfima_phi;         /* TH_GEN_ARFIMA: AR(1) coefficient, |phi| < 1 */
+	double arfima_theta;       /* TH_GEN_ARFIMA: MA(1) coefficient, |theta| < 1 */
 } th_gen_options;
 
 typedef struct {
@@ -77,7 +82,8 @@ typedef struct {
 	double se;                 /* standard error, NaN where not yet available */
 } th_result;
 
-/* Defaults: 1000 sources, 16 levels. */
+/* Defaults: 1000 sources, 16 levels, phi = theta = 0 (pure fractional
+ * noise). */
 th_gen_options th_gen_default_options (void);
 
 /* Defaults: blocks 2^2 .. automatic, moment 1, 24 EBP levels. */
