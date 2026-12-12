@@ -34,13 +34,16 @@ static void check (th_status st)
 }
 
 static Array1D generate (int g, double h, size_t n, int sig, uint64_t seed,
-	int renewal_sources, int levels, double phi, double theta)
+	int renewal_sources, int levels, double phi, double theta, int msc_lags,
+	int msc_window_log2)
 {
 	th_gen_options o = th_gen_default_options ();
 	o.renewal_sources = renewal_sources;
 	o.levels = levels;
 	o.arfima_phi = phi;
 	o.arfima_theta = theta;
+	o.msc_lags = msc_lags;
+	o.msc_window_log2 = msc_window_log2;
 
 	double *out = new double[n > 0 ? n : 1];
 	th_status st = th_generate ((th_generator) g, h, n, (th_signal) sig, seed, &o, out);
@@ -97,6 +100,8 @@ NB_MODULE (_core, m)
 	m.attr ("FBM") = (int) TH_FBM;
 	m.attr ("DEFAULT_RENEWAL_SOURCES") = g.renewal_sources;
 	m.attr ("DEFAULT_LEVELS") = g.levels;
+	m.attr ("DEFAULT_MSC_LAGS") = g.msc_lags;
+	m.attr ("DEFAULT_MSC_WINDOW_LOG2") = g.msc_window_log2;
 	m.attr ("DEFAULT_SCALE_MIN") = e.scale_min_log2;
 	m.attr ("DEFAULT_SCALE_MAX") = e.scale_max_log2;
 	m.attr ("DEFAULT_MOMENT") = e.moment;

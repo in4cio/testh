@@ -200,3 +200,14 @@ def test_arfima_autocovariance():
         acc += [np.mean(x[: n - k] * x[k:]) for k in range(6)]
     acc /= reps
     np.testing.assert_allclose(acc, g, atol=0.05)
+
+
+def test_msc_matches_fgn_acf():
+    h, n = 0.8, 1 << 14
+    acf1 = np.mean([np.mean(x[:-1] * x[1:]) for x in
+                    (testh.generate("msc", h, n, seed=s) for s in range(8))])
+    assert abs(acf1 - (2 ** (2 * h) / 2 - 1)) < 0.03
+    x = testh.generate("msc", 0.3, 256, seed=1, msc_lags=2, msc_window_log2=5)
+    assert np.all(np.isfinite(x))
+    with pytest.raises(ValueError):
+        testh.generate("msc", 0.3, 256, msc_lags=0)

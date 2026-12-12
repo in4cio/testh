@@ -7,7 +7,7 @@
 # it, 100 replications per cell; aggregation block sizes m = 1, 2, ..., 64
 # (aggregated lengths 65536 down to 1024); scored by whittle,
 # local-whittle and wavelet, the estimators validated on exact fGn.
-# Davies-Harte is the exact reference. Cells run in parallel on all cores
+# Davies-Harte is the exact reference; msc is the new generator. Cells run in parallel on all cores
 # (JOBS overrides); seeds start at 1 in every cell.
 set -eu
 BIN=$1
@@ -17,7 +17,7 @@ MS="1,2,4,8,16,32,64"
 EST="whittle,local-whittle,wavelet"
 
 jobs () {
-	for g in davies-harte paxson arfima fbm-sga 3spg renewal; do
+	for g in davies-harte paxson arfima fbm-sga 3spg renewal msc; do
 		for h in $HS; do
 			case $g in
 				renewal) awk "BEGIN{exit !($h > 0.5)}" || continue ;;

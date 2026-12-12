@@ -25,7 +25,7 @@ int main (void)
 	dup2 (fileno (cap), fileno (stdout));
 
 	/* every generator runs, is reproducible and depends on the seed */
-	for (g=TH_GEN_GAUSSIAN; g<=TH_GEN_ARFIMA; g++) {
+	for (g=TH_GEN_GAUSSIAN; g<=TH_GEN_MSC; g++) {
 		CHECK (th_generate ((th_generator) g, 0.7, 1024, TH_FGN, 5, NULL, x) == TH_OK);
 		CHECK (th_generate ((th_generator) g, 0.7, 1024, TH_FGN, 5, NULL, y) == TH_OK);
 		CHECK (memcmp (x, y, 1024 * sizeof (double)) == 0);
@@ -107,6 +107,13 @@ int main (void)
 	go = th_gen_default_options ();
 	go.levels = 12;
 	CHECK (th_generate (TH_GEN_FBM_SGA, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
+	go = th_gen_default_options ();
+	go.msc_lags = 0;
+	CHECK (th_generate (TH_GEN_MSC, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
+	go = th_gen_default_options ();
+	go.msc_window_log2 = -1;
+	CHECK (th_generate (TH_GEN_MSC, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
+	CHECK (th_generate (TH_GEN_MSC, 1.0, 100, TH_FGN, 1, NULL, x) == TH_EDOMAIN);
 
 	CHECK (th_estimate (TH_EST_DFA, x, 10, TH_FGN, NULL, &r) == TH_ESHORT);
 	CHECK (isnan (r.h));
