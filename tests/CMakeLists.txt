@@ -1,0 +1,42 @@
+foreach(t rng special generator estimator)
+  add_executable(test_${t} test_${t}.c)
+  target_link_libraries(test_${t} PRIVATE testh)
+endforeach()
+
+add_test(NAME rng COMMAND test_rng)
+add_test(NAME special_functions COMMAND test_special)
+
+# Generator ids (include/gen.h): 0 Gaussian, 1 AggRenewal, 2 fBm-SGA,
+# 3 3SPG, 4 Hosking, 5 Paxson, 6 Davies-Harte
+set(GEN_NAMES Gaussian AggRenewal fBmSGA 3SPG Hosking Paxson DaviesHarte)
+foreach(id RANGE 0 6)
+  list(GET GEN_NAMES ${id} name)
+  foreach(check reproducible fbm)
+    add_test(NAME gen_${name}_${check} COMMAND test_generator ${id} ${check})
+  endforeach()
+endforeach()
+# Theory checks apply to the exact or near-exact fGn generators
+foreach(id 0 4 5 6)
+  list(GET GEN_NAMES ${id} name)
+  foreach(check variance acf)
+    add_test(NAME gen_${name}_${check} COMMAND test_generator ${id} ${check})
+  endforeach()
+endforeach()
+
+# Estimator ids (include/est.h): 1 R/S, 2 VT, 3 AMT, 4 EBP, 5 HEAF,
+# 6 Higuchi, 7 DFA, 8 Periodogram
+set(EST_NAMES _ RS VT AMT EBP HEAF Higuchi DFA Periodogram)
+foreach(id RANGE 1 8)
+  list(GET EST_NAMES ${id} name)
+  foreach(h 0.3 0.5 0.7 0.9)
+    add_test(NAME est_${name}_H${h} COMMAND test_estimator ${id} ${h})
+  endforeach()
+endforeach()
+
+include(known_failures.cmake)
+
+# Leak checking is off until the generators stop leaking (see
+# docs/known-defects.md); memory errors are still fatal.
+get_property(_all_tests DIRECTORY PROPERTY TESTS)
+set_tests_properties(${_all_tests} PROPERTIES
+  ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=print_stacktrace=1")

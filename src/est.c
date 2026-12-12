@@ -11,7 +11,6 @@
 #include <string.h>
 #include <float.h>
 #include <math.h>
-#include <sys/param.h>
 
 #define TESTH_MAX 256
 
