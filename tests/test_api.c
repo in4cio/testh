@@ -64,7 +64,7 @@ int main (void)
 	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.7, 1 << 16, TH_FGN, 11, NULL, x) == TH_OK);
 	memcpy (y, x, sizeof x);
 	for (i=1; i<(1 << 16); i++) y[i] += y[i-1];
-	for (e=TH_EST_RS; e<=TH_EST_PERIODOGRAM; e++) {
+	for (e=TH_EST_RS; e<=TH_EST_GPH; e++) {
 		size_t n = e == TH_EST_EBP ? (1 << 16) : N;
 		st = th_estimate ((th_estimator) e, x, n, TH_FGN, NULL, &r);
 		CHECK (st == TH_OK);
@@ -77,6 +77,8 @@ int main (void)
 		else
 			CHECK_NEAR (r.h, 0.7, 0.1);
 		CHECK (th_estimator_name ((th_estimator) e) != NULL);
+		/* only the Whittle-type estimators report a standard error */
+		CHECK ((e >= TH_EST_WHITTLE) == !isnan (r.se));
 	}
 
 	/* the periodogram uses the first power-of-two block */
@@ -124,6 +126,15 @@ int main (void)
 	/* EBP on a short anti-persistent series cannot find enough crossings */
 	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.3, 4096, TH_FGN, 3, NULL, x) == TH_OK);
 	CHECK (th_estimate (TH_EST_EBP, x, 4096, TH_FGN, NULL, &r) == TH_EFAILED);
+
+	eo = th_est_default_options ();
+	eo.bandwidth_exponent = 1.0;
+	CHECK (th_estimate (TH_EST_LOCAL_WHITTLE, x, N, TH_FGN, &eo, &r) == TH_EINVAL);
+	CHECK (th_estimate (TH_EST_GPH, x, N, TH_FGN, &eo, &r) == TH_EINVAL);
+	/* fewer than 8 frequencies in the local band */
+	eo.bandwidth_exponent = 0.3;
+	CHECK (th_estimate (TH_EST_LOCAL_WHITTLE, x, 512, TH_FGN, &eo, &r) == TH_EFAILED);
+	CHECK (th_estimate (TH_EST_GPH, x, 512, TH_FGN, &eo, &r) == TH_EFAILED);
 
 	CHECK (strcmp (th_status_message (TH_ESHORT), "series too short for the method or its options") == 0);
 
