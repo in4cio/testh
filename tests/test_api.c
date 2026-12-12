@@ -1,4 +1,5 @@
 /* Tests for the array-based interface in testh.h. */
+#define _POSIX_C_SOURCE 200809L
 #include "check.h"
 #include "testh.h"
 
@@ -24,12 +25,12 @@ int main (void)
 	dup2 (fileno (cap), fileno (stdout));
 
 	/* every generator runs, is reproducible and depends on the seed */
-	for (g=TH_GEN_GAUSSIAN; g<=TH_GEN_DAVIES_HARTE; g++) {
-		CHECK (th_generate ((th_generator) g, 0.7, 4096, TH_FGN, 5, NULL, x) == TH_OK);
-		CHECK (th_generate ((th_generator) g, 0.7, 4096, TH_FGN, 5, NULL, y) == TH_OK);
-		CHECK (memcmp (x, y, 4096 * sizeof (double)) == 0);
-		CHECK (th_generate ((th_generator) g, 0.7, 4096, TH_FGN, 6, NULL, y) == TH_OK);
-		CHECK (memcmp (x, y, 4096 * sizeof (double)) != 0);
+	for (g=TH_GEN_GAUSSIAN; g<=TH_GEN_ARFIMA; g++) {
+		CHECK (th_generate ((th_generator) g, 0.7, 1024, TH_FGN, 5, NULL, x) == TH_OK);
+		CHECK (th_generate ((th_generator) g, 0.7, 1024, TH_FGN, 5, NULL, y) == TH_OK);
+		CHECK (memcmp (x, y, 1024 * sizeof (double)) == 0);
+		CHECK (th_generate ((th_generator) g, 0.7, 1024, TH_FGN, 6, NULL, y) == TH_OK);
+		CHECK (memcmp (x, y, 1024 * sizeof (double)) != 0);
 		CHECK (th_generator_name ((th_generator) g) != NULL);
 	}
 
@@ -38,6 +39,26 @@ int main (void)
 	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.3, 1000, TH_FBM, 9, NULL, y) == TH_OK);
 	for (i=1; i<1000; i++) x[i] += x[i-1];
 	for (i=0; i<1000; i++) CHECK_NEAR (x[i], y[i], 1e-9 * (1.0 + fabs (x[i])));
+
+	/* the new exact generators, also as paths */
+	th_gen_options go = th_gen_default_options ();
+	go.arfima_phi = 0.5;
+	go.arfima_theta = -0.2;
+	CHECK (th_generate (TH_GEN_ARFIMA, 0.3, 1000, TH_FGN, 4, &go, x) == TH_OK);
+	CHECK (th_generate (TH_GEN_ARFIMA, 0.3, 1000, TH_FBM, 4, &go, y) == TH_OK);
+	for (i=1; i<1000; i++) x[i] += x[i-1];
+	for (i=0; i<1000; i++) CHECK_NEAR (x[i], y[i], 1e-9 * (1.0 + fabs (x[i])));
+	CHECK (th_generate (TH_GEN_CHOLESKY, 0.3, 500, TH_FGN, 4, NULL, x) == TH_OK);
+	CHECK (th_generate (TH_GEN_CHOLESKY, 0.3, 500, TH_FBM, 4, NULL, y) == TH_OK);
+	for (i=1; i<500; i++) x[i] += x[i-1];
+	for (i=0; i<500; i++) CHECK_NEAR (x[i], y[i], 1e-9 * (1.0 + fabs (x[i])));
+	/* long memory of ARFIMA(0, d, 0) is seen by DFA */
+	CHECK (th_generate (TH_GEN_ARFIMA, 0.8, N, TH_FGN, 8, NULL, x) == TH_OK);
+	CHECK (th_estimate (TH_EST_DFA, x, N, TH_FGN, NULL, &r) == TH_OK);
+	CHECK_NEAR (r.h, 0.8, 0.1);
+	CHECK (th_generate (TH_GEN_CHOLESKY, 0.8, 2048, TH_FGN, 1, NULL, x) == TH_OK);
+	CHECK (th_estimate (TH_EST_DFA, x, 2048, TH_FGN, NULL, &r) == TH_OK);
+	CHECK_NEAR (r.h, 0.8, 0.1);
 
 	/* every estimator recovers H = 0.7 from exact fGn, given fGn or fBm */
 	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.7, 1 << 16, TH_FGN, 11, NULL, x) == TH_OK);
@@ -73,7 +94,15 @@ int main (void)
 	CHECK (th_generate (TH_GEN_HOSKING, 0.7, 0, TH_FGN, 1, NULL, x) == TH_EINVAL);
 	CHECK (th_generate ((th_generator) 42, 0.7, 100, TH_FGN, 1, NULL, x) == TH_EINVAL);
 	CHECK (th_generate (TH_GEN_HOSKING, 0.7, 100, (th_signal) 7, 1, NULL, x) == TH_EINVAL);
-	th_gen_options go = th_gen_default_options ();
+	CHECK (th_generate (TH_GEN_CHOLESKY, 0.7, 4097, TH_FGN, 1, NULL, x) == TH_EINVAL);
+	go = th_gen_default_options ();
+	go.arfima_phi = 1.0;
+	CHECK (th_generate (TH_GEN_ARFIMA, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
+	go = th_gen_default_options ();
+	go.arfima_theta = -1.0;
+	CHECK (th_generate (TH_GEN_ARFIMA, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
+	CHECK (th_generate (TH_GEN_ARFIMA, 1.0, 100, TH_FGN, 1, NULL, x) == TH_EDOMAIN);
+	go = th_gen_default_options ();
 	go.levels = 12;
 	CHECK (th_generate (TH_GEN_FBM_SGA, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
 

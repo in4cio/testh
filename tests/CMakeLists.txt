@@ -1,4 +1,4 @@
-foreach(t rng special generator estimator api)
+foreach(t rng special generator estimator api gauss)
   add_executable(test_${t} test_${t}.c)
   target_link_libraries(test_${t} PRIVATE testh)
 endforeach()
@@ -6,6 +6,7 @@ endforeach()
 add_test(NAME rng COMMAND test_rng)
 add_test(NAME special_functions COMMAND test_special)
 add_test(NAME api COMMAND test_api)
+add_test(NAME gauss_samplers COMMAND test_gauss)
 
 # Generator ids (include/gen.h): 0 Gaussian, 1 AggRenewal, 2 fBm-SGA,
 # 3 3SPG, 4 Hosking, 5 Paxson, 6 Davies-Harte

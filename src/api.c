@@ -6,12 +6,14 @@
  * is switched off for the duration of the call.
  */
 #include "testh.h"
+#include "gauss.h"
 
 #include "proc.h"
 #include "gen.h"
 #include "est.h"
 #include "io.h"
 #include "rng.h"
+#include "stat.h"
 
 #include <limits.h>
 #include <math.h>
@@ -47,6 +49,8 @@ th_gen_options th_gen_default_options (void)
 	th_gen_options o;
 	o.renewal_sources = 1000;
 	o.levels = 16;
+	o.arfima_phi = 0.0;
+	o.arfima_theta = 0.0;
 	return o;
 }
 
@@ -70,6 +74,8 @@ const char *th_generator_name (th_generator g)
 		case TH_GEN_HOSKING:      return "hosking";
 		case TH_GEN_PAXSON:       return "paxson";
 		case TH_GEN_DAVIES_HARTE: return "davies-harte";
+		case TH_GEN_CHOLESKY:     return "cholesky";
+		case TH_GEN_ARFIMA:       return "arfima";
 	}
 	return NULL;
 }
@@ -100,6 +106,75 @@ const char *th_status_message (th_status s)
 		case TH_EFAILED: return "the method could not produce an estimate";
 	}
 	return "unknown status";
+}
+
+/* largest n the O(n^3) Cholesky generator accepts */
+#define TH_CHOLESKY_MAX_N 4096
+/* longest ARFIMA burn-in, for phi very close to 1 */
+#define TH_ARFIMA_MAX_BURN 1000000
+
+static th_status th_FromGauss (int rc)
+{
+	return rc == GAUSS_OK ? TH_OK : rc == GAUSS_NOMEM ? TH_ENOMEM : TH_EFAILED;
+}
+
+static th_status th_GenCholesky (double h, size_t n, double *out)
+{
+	size_t k;
+	double *acov = malloc (n * sizeof (double));
+	if (acov == NULL)
+		return TH_ENOMEM;
+	for (k=0; k<n; k++)
+		acov[k] = stat_Covariance ((int) k, h);
+	int rc = gauss_Cholesky (acov, n, out);
+	free (acov);
+	return th_FromGauss (rc);
+}
+
+static th_status th_GenArfima (double h, size_t n, double phi, double theta,
+	double *out)
+{
+	/*
+	 * ARFIMA(1, d, 1) with unit innovation variance: (1 - phi B) y =
+	 * (1 + theta B) u, where u is exact ARFIMA(0, d, 0) noise, d = h - 1/2.
+	 * u is drawn by circulant embedding, or by Durbin-Levinson if the
+	 * embedding is not non-negative. With phi != 0 the filter starts at
+	 * zero and runs through a burn-in long enough for phi^burn < 1e-12.
+	 */
+	double d = h - 0.5;
+	size_t burn = 0, m, k, t;
+	if (phi != 0.0) {
+		double b = ceil (log (1e-12) / log (fabs (phi)));
+		burn = b > TH_ARFIMA_MAX_BURN ? TH_ARFIMA_MAX_BURN : (size_t) b;
+	}
+	m = n + burn + 1;
+
+	size_t na = gauss_EmbedSize (m) / 2 + 1;
+	double *acov = malloc (na * sizeof (double));
+	double *u = malloc (m * sizeof (double));
+	if (acov == NULL || u == NULL) {
+		free (acov);
+		free (u);
+		return TH_ENOMEM;
+	}
+	gauss_ArfimaAcov (d, na, acov);
+	int rc = gauss_Circulant (acov, m, u);
+	if (rc == GAUSS_NOTPD)
+		rc = gauss_Levinson (acov, m, u);
+	free (acov);
+	if (rc != GAUSS_OK) {
+		free (u);
+		return th_FromGauss (rc);
+	}
+
+	double y = 0.0;
+	for (t=1, k=0; t<m; t++) {
+		y = phi * y + u[t] + theta * u[t-1];
+		if (t > burn)
+			out[k++] = y;
+	}
+	free (u);
+	return TH_OK;
 }
 
 static int th_IsPowerOfTwo (int v)
@@ -138,8 +213,29 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 		case TH_GEN_3SPG:
 			if (o.levels < 2 || o.levels > 30) return TH_EINVAL;
 			break;
+		case TH_GEN_CHOLESKY:
+			if (n > TH_CHOLESKY_MAX_N) return TH_EINVAL;
+			break;
+		case TH_GEN_ARFIMA:
+			if (!(fabs (o.arfima_phi) < 1.0) || !(fabs (o.arfima_theta) < 1.0))
+				return TH_EINVAL;
+			break;
 		default:
 			return TH_EINVAL;
+	}
+
+	if (g == TH_GEN_CHOLESKY || g == TH_GEN_ARFIMA) {
+		th_status st;
+		size_t i;
+		rng_Seed (seed);
+		if (g == TH_GEN_CHOLESKY)
+			st = th_GenCholesky (h, n, out);
+		else
+			st = th_GenArfima (h, n, o.arfima_phi, o.arfima_theta, out);
+		if (st == TH_OK && sig == TH_FBM)
+			for (i=1; i<n; i++)
+				out[i] += out[i-1];
+		return st;
 	}
 
 	th_quiet q = th_Silence ();
@@ -154,6 +250,7 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 		case TH_GEN_HOSKING:      pr = gen_Hosking (ni, h, s); break;
 		case TH_GEN_PAXSON:       pr = gen_Paxson (ni, h, s); break;
 		case TH_GEN_DAVIES_HARTE: pr = gen_DaviesHart (ni, h, s); break;
+		default: break;
 	}
 	th_Restore (q);
 
