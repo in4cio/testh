@@ -198,5 +198,5 @@ int main (int argc, char *argv[]) {
 
 
 double ExtGen (void) {
-	return rng_MT19937_genrand ();
+	return rng_Uniform ();
 }

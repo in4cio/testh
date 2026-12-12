@@ -97,7 +97,8 @@ proc_Process* gen_AggRenewal (int N, double h, int ren, int xm, tosig sig);
 proc_Process* gen_fBmSequentialGenerationAlgorithm (int N, double h, 
 	int scale_no, tosig sig);
 
-proc_Process* gen_SimpleSelfSimilarProcessGenerator ();
+proc_Process* gen_SimpleSelfSimilarProcessGenerator (int N, double h,
+	int scale_no, tosig sig);
 
 
 /* gen_Hosking Function.

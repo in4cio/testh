@@ -66,7 +66,7 @@ proc_Process* sim_NetworkTraffic (
 	pr->points->times = (double*) util_MemMalloc (n * sizeof (double));
 
 	for (p=0; p<n; p++) {
-		r = rng_MT19937_genrand ();
+		r = rng_Uniform ();
 		for (j=0; j<pkts->points->size; j++)
 			if (r < y[j])
 				break;

@@ -148,7 +148,7 @@ double dist_UnifInv (
 	double b)
 {
 	return (b - a) 
-		* rng_MT19937_genrand () 
+		* rng_Uniform () 
 		+ a;
 }
 
@@ -156,10 +156,15 @@ double dist_GaussBoxMuller ()
 {
 	static int f = OFF;
 	static double u1, u2;
+	static unsigned long gen = 0;
+	if (gen != rng_SeedGeneration ()) {
+		gen = rng_SeedGeneration ();
+		f = OFF;
+	}
 	f = f == ON ? OFF : ON;
 	if (f == ON) {
-		u1 = rng_MT19937_genrand ();
-		u2 = rng_MT19937_genrand ();
+		u1 = rng_Uniform ();
+		u2 = rng_Uniform ();
 	}
 	return f == ON
 		? sqrt (-2.0 * log (u1)) * sin (2.0 * PI * u2)
@@ -170,12 +175,17 @@ double dist_GaussPolar ()
 	static int f = OFF;
 	static double u1, u2;
 	static double w = DBL_MAX;
+	static unsigned long gen = 0;
+	if (gen != rng_SeedGeneration ()) {
+		gen = rng_SeedGeneration ();
+		f = OFF;
+	}
 	f = f == ON ? OFF : ON;
 	if (f == ON) {
 		w = DBL_MAX;
 		while (w >= 1.0 || w == 0.0) {
-			u1 = 2 * rng_MT19937_genrand () - 1;
-			u2 = 2 * rng_MT19937_genrand () - 1;
+			u1 = 2 * rng_Uniform () - 1;
+			u2 = 2 * rng_Uniform () - 1;
 			w = u1*u1 + u2*u2;
 		}
 	}
@@ -188,13 +198,13 @@ double dist_ParetoInv (
 	double xm,
 	double alpha)
 {
-	return xm / pow (1.0 - rng_MT19937_genrand (), 1.0 / alpha);
+	return xm / pow (1.0 - rng_Uniform (), 1.0 / alpha);
 }
 
 double dist_ExponentialInv (
 	double lambda)
 {
-	return -log (1 - rng_MT19937_genrand ()) / lambda;
+	return -log (1 - rng_Uniform ()) / lambda;
 }
 
 

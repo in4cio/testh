@@ -1,0 +1,57 @@
+cmake_minimum_required(VERSION 3.16)
+project(TestH VERSION 0.9.0 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+option(TESTH_BUILD_TESTS "Build the TestH test suite" ON)
+option(TESTH_BUILD_DEMO "Build the legacy demo program (src/test.c)" ON)
+option(TESTH_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+option(BUILD_SHARED_LIBS "Build TestH as a shared library" OFF)
+
+set(TESTH_SOURCES
+  src/batt.c src/dist.c src/est.c src/func.c src/gen.c src/io.c
+  src/proc.c src/reg.c src/rng.c src/sim.c src/stat.c src/util.c)
+
+add_library(testh ${TESTH_SOURCES})
+add_library(TestH::testh ALIAS testh)
+target_include_directories(testh PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/testh>)
+# POSIX for getcwd, strdup and friends used by util.c and io.c
+target_compile_definitions(testh PRIVATE _POSIX_C_SOURCE=200809L)
+if(NOT MSVC)
+  target_link_libraries(testh PUBLIC m)
+  target_compile_options(testh PRIVATE -Wall)
+endif()
+set_target_properties(testh PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 0)
+
+if(TESTH_SANITIZE AND NOT MSVC)
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+  target_compile_options(testh PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(testh PUBLIC -fsanitize=address,undefined)
+endif()
+
+if(TESTH_BUILD_DEMO)
+  add_executable(testh_demo src/test.c)
+  target_link_libraries(testh_demo PRIVATE testh)
+endif()
+
+if(TESTH_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+
+include(GNUInstallDirs)
+install(TARGETS testh EXPORT TestHTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/testh)
+install(EXPORT TestHTargets NAMESPACE TestH:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TestH)
+
+if(TESTH_BUILD_DEMO AND UNIX)
+  add_executable(testh_baseline tools/baseline.c)
+  target_link_libraries(testh_baseline PRIVATE testh)
+endif()

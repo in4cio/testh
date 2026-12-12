@@ -386,7 +386,7 @@ proc_Process* gen_AggRenewal (
 	agg	= (double*) util_MemCalloc (N,   sizeof (double));
 
 	for (s=0; s<ren; s++) {
-		if (rng_MT19937_genrand () > 0.5) // flip a coin
+		if (rng_Uniform () > 0.5) // flip a coin
 			on[s] = (int) dist_ParetoInv (xm, h);
 		off[s] = (int) dist_ParetoInv (xm, h);
 	}
@@ -976,7 +976,7 @@ proc_Process* gen_DaviesHart (
 
     rowComponent =  util_MemMalloc (N * sizeof(double));
 
-    srand(time(NULL));
+
 
     if (H == 0.5) {
         for (i = 0; i < N; i++) {
