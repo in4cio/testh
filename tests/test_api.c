@@ -1,4 +1,5 @@
 /* Tests for the array-based interface in testh.h. */
+#define _POSIX_C_SOURCE 200809L /* fileno, dup */
 #include "check.h"
 #include "testh.h"
 
