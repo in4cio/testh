@@ -7,6 +7,7 @@
  */
 #include "testh.h"
 #include "gauss.h"
+#include "spectral.h"
 
 #include "proc.h"
 #include "gen.h"
@@ -61,6 +62,7 @@ th_est_options th_est_default_options (void)
 	o.scale_max_log2 = 0;
 	o.moment = 1;
 	o.ebp_levels = 24;
+	o.bandwidth_exponent = 0.65;
 	return o;
 }
 
@@ -91,6 +93,8 @@ const char *th_estimator_name (th_estimator e)
 		case TH_EST_HIGUCHI:     return "higuchi";
 		case TH_EST_DFA:         return "dfa";
 		case TH_EST_PERIODOGRAM: return "periodogram";
+		case TH_EST_WHITTLE:     return "whittle";
+		case TH_EST_LOCAL_WHITTLE: return "local-whittle";
 	}
 	return NULL;
 }
@@ -261,6 +265,36 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 	return TH_OK;
 }
 
+/* estimators written directly on arrays */
+static th_status th_EstimateSpectral (th_estimator e, const double *x,
+	size_t n, th_signal sig, th_est_options o, th_result *res)
+{
+	size_t i;
+	double h, se;
+	const double *y = x;
+	double *buf = NULL;
+	if (sig == TH_FBM) {
+		/* the path is taken to start at 0, as for the other estimators */
+		buf = malloc (n * sizeof (double));
+		if (buf == NULL)
+			return TH_ENOMEM;
+		buf[0] = x[0];
+		for (i=1; i<n; i++)
+			buf[i] = x[i] - x[i-1];
+		y = buf;
+	}
+	int rc = e == TH_EST_WHITTLE ? spec_Whittle (y, n, &h, &se)
+		: spec_LocalWhittle (y, n, o.bandwidth_exponent, &h, &se);
+	free (buf);
+	if (rc == SPEC_NOMEM)
+		return TH_ENOMEM;
+	if (rc != SPEC_OK || !isfinite (h))
+		return TH_EFAILED;
+	res->h = h;
+	res->se = se;
+	return TH_OK;
+}
+
 th_status th_estimate (th_estimator e, const double *x, size_t n,
 	th_signal sig, const th_est_options *opts, th_result *res)
 {
@@ -283,6 +317,13 @@ th_status th_estimate (th_estimator e, const double *x, size_t n,
 		return TH_EINVAL;
 	if (e == TH_EST_EBP && (o.ebp_levels < 6 || o.ebp_levels > 60))
 		return TH_EINVAL;
+
+	if (e == TH_EST_WHITTLE || e == TH_EST_LOCAL_WHITTLE) {
+		if (e == TH_EST_LOCAL_WHITTLE &&
+			!(o.bandwidth_exponent > 0.0 && o.bandwidth_exponent < 1.0))
+			return TH_EINVAL;
+		return th_EstimateSpectral (e, x, n, sig, o, res);
+	}
 
 	/* the periodogram's FFT needs a power-of-two length: use the first 2^k */
 	size_t len = n;
@@ -338,6 +379,7 @@ th_status th_estimate (th_estimator e, const double *x, size_t n,
 		case TH_EST_HIGUCHI:     h = est_Higuchi (pr); break;
 		case TH_EST_DFA:         h = est_DetrendedFluctuationAnalysis (pr); break;
 		case TH_EST_PERIODOGRAM: h = est_Periodogram (pr); break;
+		default: break;
 	}
 	th_Restore (q);
 	proc_DeleteProcess (pr);

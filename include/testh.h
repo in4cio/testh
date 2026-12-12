@@ -59,7 +59,9 @@ typedef enum {
 	TH_EST_HEAF = 5,           /* lag-1 autocorrelation */
 	TH_EST_HIGUCHI = 6,        /* Higuchi curve length */
 	TH_EST_DFA = 7,            /* first-order detrended fluctuation analysis */
-	TH_EST_PERIODOGRAM = 8     /* log-periodogram slope */
+	TH_EST_PERIODOGRAM = 8,    /* log-periodogram slope */
+	TH_EST_WHITTLE = 9,        /* Whittle maximum likelihood, fGn model; gives SE */
+	TH_EST_LOCAL_WHITTLE = 10  /* Robinson's semiparametric local Whittle; gives SE */
 } th_estimator;
 
 typedef struct {
@@ -75,6 +77,8 @@ typedef struct {
 	                            * at least 8 blocks */
 	int moment;                /* TH_EST_AMT: order of the absolute moment */
 	int ebp_levels;            /* TH_EST_EBP: crossing levels to count */
+	double bandwidth_exponent; /* TH_EST_LOCAL_WHITTLE: uses the lowest
+	                            * n^exponent Fourier frequencies, 0 < e < 1 */
 } th_est_options;
 
 typedef struct {
