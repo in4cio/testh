@@ -51,9 +51,11 @@ most of that is n = 32768 (Whittle and Higuchi).
 - Hosking, Davies-Harte, Cholesky and Paxson are within 0.002 of H under
   Whittle at every H.
 - ARFIMA, fbm-sga and 3SPG scale correctly but differ from fGn at short
-  lags. Whittle, which assumes the fGn spectrum, is therefore biased on them,
-  while local Whittle and the wavelet estimator are within 0.01. The exception
-  is 3SPG at H = 0.9, where they read −0.045 and −0.016.
+  lags. Whittle, which assumes the fGn spectrum, is therefore biased on them
+  (by up to 0.12). Local Whittle is within 0.02 on all three, except 3SPG at
+  H = 0.9 (−0.045). The wavelet estimator agrees on fbm-sga and 3SPG (within
+  0.016) but reads ARFIMA high at low H (+0.096 at H = 0.1), because its first
+  octaves still see ARFIMA's short-range structure.
 - The aggregated renewal process (1000 sources) is biased high under every
   estimator, by +0.03 to +0.19, so its effective H at this length is not the
   target.
