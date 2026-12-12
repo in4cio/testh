@@ -1,6 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
 project(TestH VERSION 0.9.0 LANGUAGES C)
 
+# Python wheels (scikit-build-core) build only the library and the module
+if(SKBUILD)
+  set(TESTH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(TESTH_BUILD_DEMO OFF CACHE BOOL "" FORCE)
+  set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+  set(TESTH_PYTHON ON CACHE BOOL "" FORCE)
+endif()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
@@ -9,6 +17,7 @@ option(TESTH_BUILD_TESTS "Build the TestH test suite" ON)
 option(TESTH_BUILD_DEMO "Build the legacy demo program (src/test.c)" ON)
 option(TESTH_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
 option(BUILD_SHARED_LIBS "Build TestH as a shared library" OFF)
+option(TESTH_PYTHON "Build the Python extension module" OFF)
 
 set(TESTH_SOURCES
   src/batt.c src/dist.c src/est.c src/func.c src/gen.c src/io.c
@@ -26,7 +35,8 @@ if(NOT MSVC)
   target_link_libraries(testh PUBLIC m)
   target_compile_options(testh PRIVATE -Wall)
 endif()
-set_target_properties(testh PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 0)
+set_target_properties(testh PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 0
+  POSITION_INDEPENDENT_CODE ON)
 
 if(TESTH_SANITIZE AND NOT MSVC)
   add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -45,12 +55,18 @@ if(TESTH_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-include(GNUInstallDirs)
-install(TARGETS testh EXPORT TestHTargets
-  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/testh)
-install(EXPORT TestHTargets NAMESPACE TestH:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TestH)
+if(NOT SKBUILD)
+  include(GNUInstallDirs)
+  install(TARGETS testh EXPORT TestHTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/testh)
+  install(EXPORT TestHTargets NAMESPACE TestH:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TestH)
+endif()
+
+if(TESTH_PYTHON)
+  add_subdirectory(python)
+endif()
 
 if(TESTH_BUILD_DEMO AND UNIX)
   add_executable(testh_baseline tools/baseline.c)
