@@ -73,6 +73,8 @@ def generate(
     levels: int = _core.DEFAULT_LEVELS,
     phi: float = 0.0,
     theta: float = 0.0,
+    msc_lags: int = _core.DEFAULT_MSC_LAGS,
+    msc_window_log2: int = _core.DEFAULT_MSC_WINDOW_LOG2,
 ) -> np.ndarray:
     """Generate ``n`` points of a self-similar series with Hurst parameter ``h``.
 
@@ -88,6 +90,9 @@ def generate(
     renewal_sources : number of on/off sources (``renewal``).
     levels : levels of ``fbm-sga`` (a power of two) and ``3spg``.
     phi, theta : AR(1) and MA(1) coefficients of ``arfima``; d = h - 1/2.
+    msc_lags : number of single past values ``msc`` conditions on (1..64).
+    msc_window_log2 : ``msc`` block summaries cover the last 2**w values;
+        0 (the default) covers the whole past.
     """
     if seed is None:
         seed = secrets.randbits(64)
@@ -99,6 +104,7 @@ def generate(
         _lookup(_GENERATORS, method, "generator"),
         float(h), int(n), _signal(signal), int(seed),
         int(renewal_sources), int(levels), float(phi), float(theta),
+        int(msc_lags), int(msc_window_log2),
     )
 
 

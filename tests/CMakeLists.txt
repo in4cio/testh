@@ -1,4 +1,4 @@
-foreach(t rng special generator estimator api gauss spectral wavelet)
+foreach(t rng special generator estimator api gauss spectral wavelet msc)
   add_executable(test_${t} test_${t}.c)
   target_link_libraries(test_${t} PRIVATE testh)
 endforeach()
@@ -9,6 +9,7 @@ add_test(NAME api COMMAND test_api)
 add_test(NAME gauss_samplers COMMAND test_gauss)
 add_test(NAME spectral COMMAND test_spectral)
 add_test(NAME wavelet COMMAND test_wavelet)
+add_test(NAME msc COMMAND test_msc)
 
 # Generator ids (include/gen.h): 0 Gaussian, 1 AggRenewal, 2 fBm-SGA,
 # 3 3SPG, 4 Hosking, 5 Paxson, 6 Davies-Harte

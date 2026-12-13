@@ -48,7 +48,9 @@ typedef enum {
 	TH_GEN_DAVIES_HARTE = 6,   /* exact circulant embedding, O(n log n) */
 	TH_GEN_CHOLESKY = 7,       /* exact, dense Cholesky, O(n^3); n <= 4096
 	                            * (about 10 s at n = 4096): a reference */
-	TH_GEN_ARFIMA = 8          /* ARFIMA(1, d, 1) with d = h - 1/2 */
+	TH_GEN_ARFIMA = 8,         /* ARFIMA(1, d, 1) with d = h - 1/2 */
+	TH_GEN_MSC = 9             /* multiscale conditional (src/msc.c):
+	                            * sequential, any H, O(n (q + log n)) */
 } th_generator;
 
 typedef enum {
@@ -74,6 +76,9 @@ typedef struct {
 	int levels;                /* TH_GEN_FBM_SGA (power of two) and TH_GEN_3SPG */
 	double arfima_phi;         /* TH_GEN_ARFIMA: AR(1) coefficient, |phi| < 1 */
 	double arfima_theta;       /* TH_GEN_ARFIMA: MA(1) coefficient, |theta| < 1 */
+	int msc_lags;              /* TH_GEN_MSC: single past values conditioned on, q */
+	int msc_window_log2;       /* TH_GEN_MSC: blocks cover the last 2^w values;
+	                            * 0 covers the whole past */
 } th_gen_options;
 
 typedef struct {
@@ -96,7 +101,7 @@ typedef struct {
 } th_result;
 
 /* Defaults: 1000 sources, 16 levels, phi = theta = 0 (pure fractional
- * noise). */
+ * noise), MSC with q = 16 and the whole past. */
 th_gen_options th_gen_default_options (void);
 
 /* Defaults: blocks 2^2 .. automatic, moment 1, 24 EBP levels. */

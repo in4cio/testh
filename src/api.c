@@ -7,6 +7,7 @@
  */
 #include "testh.h"
 #include "gauss.h"
+#include "msc.h"
 #include "spectral.h"
 #include "wavelet.h"
 
@@ -53,6 +54,8 @@ th_gen_options th_gen_default_options (void)
 	o.levels = 16;
 	o.arfima_phi = 0.0;
 	o.arfima_theta = 0.0;
+	o.msc_lags = 16;
+	o.msc_window_log2 = 0;
 	return o;
 }
 
@@ -80,6 +83,7 @@ const char *th_generator_name (th_generator g)
 		case TH_GEN_DAVIES_HARTE: return "davies-harte";
 		case TH_GEN_CHOLESKY:     return "cholesky";
 		case TH_GEN_ARFIMA:       return "arfima";
+		case TH_GEN_MSC:          return "msc";
 	}
 	return NULL;
 }
@@ -229,18 +233,26 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 			if (!(fabs (o.arfima_phi) < 1.0) || !(fabs (o.arfima_theta) < 1.0))
 				return TH_EINVAL;
 			break;
+		case TH_GEN_MSC:
+			if (o.msc_lags < 1 || o.msc_lags > 64 || o.msc_window_log2 < 0 ||
+				o.msc_window_log2 > 40)
+				return TH_EINVAL;
+			break;
 		default:
 			return TH_EINVAL;
 	}
 
-	if (g == TH_GEN_CHOLESKY || g == TH_GEN_ARFIMA) {
+	if (g == TH_GEN_CHOLESKY || g == TH_GEN_ARFIMA || g == TH_GEN_MSC) {
 		th_status st;
 		size_t i;
 		rng_Seed (seed);
 		if (g == TH_GEN_CHOLESKY)
 			st = th_GenCholesky (h, n, out);
-		else
+		else if (g == TH_GEN_ARFIMA)
 			st = th_GenArfima (h, n, o.arfima_phi, o.arfima_theta, out);
+		else
+			st = msc_Generate (h, n, o.msc_lags, o.msc_window_log2 > 0 ?
+				(size_t) 1 << o.msc_window_log2 : 0, out) == MSC_OK ? TH_OK : TH_ENOMEM;
 		if (st == TH_OK && sig == TH_FBM)
 			for (i=1; i<n; i++)
 				out[i] += out[i-1];

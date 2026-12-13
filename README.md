@@ -56,7 +56,7 @@ Methods available through `testh.h`:
 | `TH_GEN_DAVIES_HARTE` exact circulant embedding | `TH_EST_DFA` detrended fluctuation analysis |
 | `TH_GEN_CHOLESKY` exact, dense Cholesky | `TH_EST_PERIODOGRAM` periodogram slope |
 | `TH_GEN_ARFIMA` ARFIMA(1, d, 1) | `TH_EST_WHITTLE` Whittle (SE) |
-| | `TH_EST_LOCAL_WHITTLE` local Whittle (SE) |
+| `TH_GEN_MSC` multiscale conditional (new, any H, linear time) | `TH_EST_LOCAL_WHITTLE` local Whittle (SE) |
 | | `TH_EST_GPH` Geweke-Porter-Hudak (SE) |
 | | `TH_EST_WAVELET` Abry-Veitch (SE) |
 | | `TH_EST_MLE` exact Gaussian likelihood (SE) |

@@ -37,3 +37,11 @@ estimates should not depend on m. Davies-Harte is the control.
 - **renewal** (1000 sources): whittle reads low on the raw series (down to
   -0.13) and every estimator reads high for m >= 2 (up to +0.19), slowly
   decreasing with m.
+- **msc** (multiscale conditional, q = 16; same cells, run separately in
+  about 9 minutes): whittle within 0.002 for H >= 0.5 at every m; for
+  H < 0.5 it reads slightly high at intermediate m (largest +0.017 at
+  H = 0.1, m = 16, back to 0.000 at m = 64), the scale of the blocks the
+  generator conditions on. Wavelet within 0.021 (largest at H = 0.1, m = 8);
+  local-whittle follows the control except at H <= 0.2 (down to -0.050 at
+  H = 0.1). Largest whittle bias over all cells: 0.017, against 0.005 for
+  the control, 0.083 for fbm-sga and 0.108 for 3spg.
