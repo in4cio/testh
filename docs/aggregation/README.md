@@ -45,3 +45,22 @@ estimates should not depend on m. Davies-Harte is the control.
   local-whittle follows the control except at H <= 0.2 (down to -0.050 at
   H = 0.1). Largest whittle bias over all cells: 0.017, against 0.005 for
   the control, 0.083 for fbm-sga and 0.108 for 3spg.
+
+## Sequential generators on a finer grid
+
+`compare-sequential.csv` compares msc with fbm-sga and 3spg on
+H = 0.05, 0.10, ..., 0.95 (fbm-sga from 0.5), 50 series of length 65,536
+per H, block sizes that are powers of two (m = 1, 2, 4, 8, 16, 32) and that
+are not (m = 3, 5, 6, 7, 12, 24), scored by whittle and wavelet. Each line
+of the study is one call, for example
+
+    testh_aggregation msc 0.05 65536 50 1 1,2,4,8,16,32,3,5,6,7,12,24 whittle,wavelet
+
+(about 22 minutes on four cores for all 48 cells).
+
+- Power-of-two scales: whittle bias of fbm-sga down to -0.087 (H = 0.95);
+  3spg up to +0.131 (H = 0.05) and +0.046 (H >= 0.9); msc at most 0.018
+  (H = 0.05) and within 0.006 for H >= 0.45.
+- Other scales: fbm-sga at most 0.026, 3spg at most 0.014 for H > 0.5 but
+  still up to +0.114 for H < 0.5; msc unchanged (at most 0.018).
+- wavelet rates fbm-sga within 0.006 and 3spg within 0.022 on both sets.
