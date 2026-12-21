@@ -32,3 +32,5 @@ bin/
 src/obj/
 __pycache__/
 *.pyc
+replication/output-*/
+build-replication/
