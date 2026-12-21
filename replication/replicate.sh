@@ -20,7 +20,7 @@
 #
 # Usage, from the top of the TestH source tree:
 #
-#   sh replication/replicate.sh          # full run, about 1 hour 45 minutes on 4 cores
+#   sh replication/replicate.sh          # full run, about 1 hour 35 minutes on 4 cores
 #   sh replication/replicate.sh quick    # 1/10 of the replications, about 10 minutes
 #
 # The full run reproduces the CSV files in docs/benchmark and docs/aggregation

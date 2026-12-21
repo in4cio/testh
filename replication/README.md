@@ -10,7 +10,7 @@ Run from the top of the TestH source tree:
 
 ```sh
 sh replication/replicate.sh quick   # 1/10 of the replications, about 10 minutes on 4 cores
-sh replication/replicate.sh         # full run, about 1 hour 45 minutes on 4 cores
+sh replication/replicate.sh         # full run, about 1 hour 35 minutes on 4 cores
 ```
 
 Results go to `replication/output-quick/` or `replication/output-full/`.
