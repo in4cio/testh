@@ -21,8 +21,8 @@ Python 3.13, NumPy 2.5.3, 4 cores) are `replication-quick.log` and
 | Paper | Produced by | Output |
 | --- | --- | --- |
 | Section 7, usage examples | `usage.c`, `usage.py` | `usage-c.txt`, `usage-python.txt` |
-| Table 4, bias and RMSE on exact fGn | `tools/run_benchmark.sh`, `make_tables.py` | `estimators.csv`, `tab-accuracy.tex` |
-| Table 5, sampling variability against theory | `make_tables.py` | `tab-theory.tex` |
+| Table 4, sampling variability against theory | `tools/run_benchmark.sh`, `make_tables.py` | `estimators.csv`, `tab-theory.tex` |
+| Table 5, bias and RMSE on exact fGn | `make_tables.py` | `tab-accuracy.tex` |
 | Figure 1, RMSE against n | `make_rmsefig.py` | `fig-rmse.pdf` |
 | Figure 2, aggregation study | `tools/run_aggregation.sh`, `make_aggfig.py` | `aggregation.csv`, `fig-aggregation.pdf` |
 | Table 6, MSC autocorrelation | `msc_acf.py` | `tab-msc-acf.tex` |
