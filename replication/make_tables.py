@@ -23,7 +23,7 @@ def f(r, k):
     return float(r[k])
 
 
-# -- Table 4: bias/RMSE ------------------------------------------------------
+# -- Table 5: bias/RMSE ------------------------------------------------------
 ACC = ["whittle", "mle", "wavelet", "heaf", "dfa", "local-whittle", "gph",
        "higuchi", "amt", "vt", "rs", "periodogram", "ebp"]
 lines, notes = [], []
@@ -50,7 +50,7 @@ with open(os.path.join(out, "tab-accuracy.tex"), "w") as fh:
     for k, t in enumerate(notes):
         fh.write(f"% ({chr(ord('a') + k)}) {t}\n")
 
-# -- Table 5: SD, efficiency, beta, SD/reference -----------------------------
+# -- Table 4: SD, efficiency, beta, SD/reference -----------------------------
 NS = (512, 2048, 8192, 32768)
 REF = {"whittle": "Fisher information", "mle": "Fisher information",
        "wavelet": "reported SE", "local-whittle": r"$1/(2\sqrt{m})$",

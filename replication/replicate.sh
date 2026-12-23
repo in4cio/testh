@@ -8,8 +8,8 @@
 # paper and regenerates every table and figure that holds results:
 #
 #   Section 7, usage examples   -> output-MODE/usage-c.txt, usage-python.txt
-#   Table 4 (bias/RMSE)         -> output-MODE/tab-accuracy.tex     from estimators.csv
-#   Table 5 (variability)       -> output-MODE/tab-theory.tex       from estimators.csv
+#   Table 4 (variability)       -> output-MODE/tab-theory.tex       from estimators.csv
+#   Table 5 (bias/RMSE)         -> output-MODE/tab-accuracy.tex     from estimators.csv
 #   Figure 1 (RMSE against n)   -> output-MODE/fig-rmse.pdf         from estimators.csv
 #   Figure 2 (aggregation)      -> output-MODE/fig-aggregation.pdf  from aggregation.csv
 #   Table 6 (MSC autocorrelation) -> output-MODE/tab-msc-acf.tex
