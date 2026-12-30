@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tables 4 and 5 of the paper (accuracy and sampling variability of the
+"""Tables 5 and 6 of the paper (accuracy and sampling variability of the
 estimators on exact fGn) from docs/benchmark/estimators.csv.
 
 usage: make_tables.py estimators.csv OUTDIR
@@ -23,7 +23,7 @@ def f(r, k):
     return float(r[k])
 
 
-# -- Table 5: bias/RMSE ------------------------------------------------------
+# -- Table 6: bias/RMSE ------------------------------------------------------
 ACC = ["whittle", "mle", "wavelet", "heaf", "dfa", "local-whittle", "gph",
        "higuchi", "amt", "vt", "rs", "periodogram", "ebp"]
 lines, notes = [], []
@@ -50,7 +50,7 @@ with open(os.path.join(out, "tab-accuracy.tex"), "w") as fh:
     for k, t in enumerate(notes):
         fh.write(f"% ({chr(ord('a') + k)}) {t}\n")
 
-# -- Table 4: SD, efficiency, beta, SD/reference -----------------------------
+# -- Table 5: SD, efficiency, beta, SD/reference -----------------------------
 NS = (512, 2048, 8192, 32768)
 REF = {"whittle": "Fisher information", "mle": "Fisher information",
        "wavelet": "reported SE", "local-whittle": r"$1/(2\sqrt{m})$",

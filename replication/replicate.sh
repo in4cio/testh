@@ -1,22 +1,23 @@
 #!/bin/sh
 # Replication script for
-#   Inácio, Fernandes and Ramos, "TestH: Generating Self-Similar Series and
-#   Estimating the Hurst Parameter in C and Python", Journal of Statistical
-#   Software.
+#   Inácio, Fernandes and Ramos, "TestH: Generating Self-Similar Sequences
+#   and Estimating the Hurst Parameter in C and Python", in preparation for
+#   ACM Transactions on Mathematical Software.
 #
-# Rebuilds TestH, runs its test suites, reruns every computation of the
-# paper and regenerates every table and figure that holds results:
+# Rebuilds TestH, runs its test suites, reruns the computations of
+# Sections 7 to 10 of the paper and regenerates their tables and figures:
 #
 #   Section 7, usage examples   -> output-MODE/usage-c.txt, usage-python.txt
-#   Table 4 (variability)       -> output-MODE/tab-theory.tex       from estimators.csv
-#   Table 5 (bias/RMSE)         -> output-MODE/tab-accuracy.tex     from estimators.csv
+#   Table 5 (variability)       -> output-MODE/tab-theory.tex       from estimators.csv
+#   Table 6 (bias/RMSE)         -> output-MODE/tab-accuracy.tex     from estimators.csv
 #   Figure 1 (RMSE against n)   -> output-MODE/fig-rmse.pdf         from estimators.csv
 #   Figure 2 (aggregation)      -> output-MODE/fig-aggregation.pdf  from aggregation.csv
-#   Table 6 (MSC autocorrelation) -> output-MODE/tab-msc-acf.tex
+#   Table 7 (MSC autocorrelation) -> output-MODE/tab-msc-acf.tex
 #   Section 10 timings          -> output-MODE/timing.txt
 #   Figure 3 (MSC vs fBm-SGA, 3SPG) -> output-MODE/fig-compare.pdf  from compare-sequential.csv
 #
-# Tables 1 to 3 describe the software and contain no computed results.
+# Tables 1 to 3 describe the software and contain no computed results. The R^2
+# table (Table 4) and the application (Section 11) are not covered here.
 #
 # Usage, from the top of the TestH source tree:
 #
@@ -66,7 +67,7 @@ else
 	echo "WARNING: C and Python estimates differ"
 fi
 
-log "Section 8: estimators on exact fGn (Tables 4, 5 and Figure 1)"
+log "Section 8: estimators on exact fGn (Tables 5, 6 and Figure 1)"
 sh tools/run_benchmark.sh "$B/testh_benchmark" estimators > "$OUT/estimators.csv"
 python3 "$R/make_tables.py" "$OUT/estimators.csv" "$OUT"
 python3 "$R/make_rmsefig.py" "$OUT/estimators.csv" "$OUT/fig-rmse.tex"
@@ -77,7 +78,7 @@ sh tools/run_aggregation.sh "$B/testh_aggregation" > "$OUT/aggregation.csv"
 python3 "$R/make_aggfig.py" "$OUT/aggregation.csv" "$OUT/fig-aggregation.tex"
 python3 "$R/compare_csv.py" "$OUT/aggregation.csv" docs/aggregation/aggregation.csv
 
-log "Section 10: MSC autocorrelation (Table 6) and timings"
+log "Section 10: MSC autocorrelation (Table 7) and timings"
 python3 "$R/msc_acf.py" "$OUT/tab-msc-acf.tex"
 python3 "$R/timing.py" | tee "$OUT/timing.txt"
 
