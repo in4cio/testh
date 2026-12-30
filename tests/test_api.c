@@ -126,6 +126,31 @@ int main (void)
 	}
 	th_loglog_free (NULL);
 
+	/* R/S leaves out blocks of constant values, where it is undefined */
+	{
+		th_loglog ll;
+		double base;
+		memcpy (y, x, N * sizeof (double));
+		CHECK (th_estimate (TH_EST_RS, y, N, TH_FGN, NULL, &r) == TH_OK);
+		base = r.h;
+		for (i=100; i<140; i++) y[i] = 0.0;
+		CHECK (th_estimate (TH_EST_RS, y, N, TH_FGN, NULL, &r) == TH_OK);
+		CHECK_NEAR (r.h, base, 0.01);
+		for (i=100; i<140; i++) y[i] = 0.1; /* not exact in binary */
+		CHECK (th_estimate (TH_EST_RS, y, N, TH_FGN, NULL, &r) == TH_OK);
+		CHECK_NEAR (r.h, base, 0.01);
+		/* scales 4, 8 and 16 have only constant blocks: they give no point */
+		for (i=0; i<N; i++) y[i] = x[i / 16];
+		CHECK (th_estimate_loglog (TH_EST_RS, y, N, TH_FGN, NULL, &r, &ll) == TH_OK);
+		CHECK (ll.n == 6);
+		CHECK (ll.n > 0 && fabs (ll.x[0] - log (32.0)) < 1e-12);
+		th_loglog_free (&ll);
+		/* a constant series has no estimate */
+		for (i=0; i<N; i++) y[i] = 3.0;
+		CHECK (th_estimate_loglog (TH_EST_RS, y, N, TH_FGN, NULL, &r, &ll) == TH_EFAILED);
+		CHECK (isnan (r.h) && ll.n == 0);
+	}
+
 	/* the periodogram uses the first power-of-two block */
 	CHECK (th_estimate (TH_EST_PERIODOGRAM, x, 5000, TH_FGN, NULL, &r) == TH_OK);
 	double h5000 = r.h;
