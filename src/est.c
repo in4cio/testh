@@ -151,11 +151,20 @@ static double est_RescaledRangeStatisticsAux (
 		io_PrintErr (ERR, "invalid proc_Points structure(s) in"
 			" est_RescaledRangeStatisticsAux");
 
-	int i, j, l, c;
+	int i, j, l, c, used = 0;
 	long double ds, min, max;
 	long double ssum, rs_tot;
 
 	for (i=0, rs_tot=0.0; i<pt->size; i++) {
+		/* R/S is undefined on a block of constant values (S = 0), such as an
+		 * idle period in network traffic: leave the block out of the mean */
+		long first = (long) pt->scale * i, last = first + pt->scale;
+		if (last > (long) fodp->size)
+			last = (long) fodp->size;
+		while (last - 1 > first && fodp->points[last-1] == fodp->points[first])
+			last--;
+		if (last - 1 <= first)
+			continue;
 		max = -DBL_MAX; min = DBL_MAX;
 		ssum = 0.0;
 		c = 0;
@@ -184,13 +193,17 @@ static double est_RescaledRangeStatisticsAux (
 		long double stdDev = (long double) sqrt (ssum / (long double) c - 
 			pt->points[i] * pt->points[i]);
 			// stdDev == 0.0 ? 1.0 : stdDev;
+		/* rounding can also leave no variance in an almost constant block */
+		if (!(stdDev > 0.0))
+			continue;
 		rs_tot += (max - min) / stdDev;
+		used++;
 		/* fprintf (stdout, "\t%d %Lf %Lf %d %Lf %lf %Lf\n", 
 			i, rs_tot, stdDev, c, ssum, pt->points[i] * pt->points[i],
 			ssum / (long double) c - pt->points[i] * pt->points[i]); */
 	}
 
-	return rs_tot / pt->size;
+	return used > 0 ? (double) (rs_tot / used) : NAN;
 }
 
 double est_RescaledRangeStatisticsFit (
@@ -204,7 +217,7 @@ double est_RescaledRangeStatisticsFit (
 	clock_t c;
 	util_TimeIt (&c);
 	
-	int s;
+	int s, k = 0;
 	double *y, *x;
 	proc_Scales *scales;
 	proc_Points *points;
@@ -218,25 +231,29 @@ double est_RescaledRangeStatisticsFit (
 	for (s=0; s<scales->conf->no; s++) {
 		points = &scales->scales[s];
 		
+		/* a scale at which every block is constant has no point */
 		double rs = log (est_RescaledRangeStatisticsAux (pr->points, points));
-		if (isnan (rs)) {
-			if (s == 0)
-				y[s] = 0.0;
-			else
-				y[s] = y[s-1];
-		}
-		else 
-			y[s] = rs;
-		x[s] = log (points->scale);
-
-		est_PrintResult (points->scale, y[s]);
+		if (!isfinite (rs))
+			continue;
+		x[k] = log (points->scale);
+		y[k] = rs;
+		est_PrintResult (points->scale, y[k]);
+		k++;
 	}
 
-	reg_Linear *l = reg_LeastSquareMeans (y, x, scales->conf->no, ON);
-	double Rsquared = reg_CoefficientOfDetermination (y, x, scales->conf->no);
-	dist_F (Rsquared, scales->conf->no);
-	loglog_Fill (ll, x, y, NULL, scales->conf->no, 0, scales->conf->no,
-		l->m, l->b);
+	if (k < 3) {
+		io_PrintError (ERR, "too few scales with non-constant blocks in"
+			" est_RescaledRangeStatistics");
+		util_MemFree (x);
+		util_MemFree (y);
+		util_TimeWr (&c);
+		return NAN;
+	}
+
+	reg_Linear *l = reg_LeastSquareMeans (y, x, k, ON);
+	double Rsquared = reg_CoefficientOfDetermination (y, x, k);
+	dist_F (Rsquared, k);
+	loglog_Fill (ll, x, y, NULL, k, 0, k, l->m, l->b);
 
 	double H = l->m;
 	est_PrintH (TestH_RS, H, -1, -1);

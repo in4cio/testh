@@ -54,7 +54,8 @@ typedef enum {
 } th_generator;
 
 typedef enum {
-	TH_EST_RS = 1,             /* rescaled range */
+	TH_EST_RS = 1,             /* rescaled range; blocks of constant values are
+	                            * left out, and scales with no other block */
 	TH_EST_VT = 2,             /* variance-time (aggregated variance) */
 	TH_EST_AMT = 3,            /* absolute moments of the aggregated series */
 	TH_EST_EBP = 4,            /* embedded branching process / crossing tree */
