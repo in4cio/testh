@@ -1,10 +1,11 @@
 # Replication materials
 
-These files reproduce every result in the paper
+These files reproduce the results of Sections 7 to 10 of the paper
 
 > Pedro R. M. Inácio, Diogo A. B. Fernandes and Cristiano D. G. Ramos,
 > *TestH: Generating Self-Similar Sequences and Estimating the Hurst
-> Parameter in C and Python*, Journal of Statistical Software (submitted).
+> Parameter in C and Python*, in preparation for ACM Transactions on
+> Mathematical Software.
 
 Run from the top of the TestH source tree:
 
@@ -21,15 +22,17 @@ Python 3.13, NumPy 2.5.3, 4 cores) are `replication-quick.log` and
 | Paper | Produced by | Output |
 | --- | --- | --- |
 | Section 7, usage examples | `usage.c`, `usage.py` | `usage-c.txt`, `usage-python.txt` |
-| Table 4, sampling variability against theory | `tools/run_benchmark.sh`, `make_tables.py` | `estimators.csv`, `tab-theory.tex` |
-| Table 5, bias and RMSE on exact fGn | `make_tables.py` | `tab-accuracy.tex` |
+| Table 5, sampling variability against theory | `tools/run_benchmark.sh`, `make_tables.py` | `estimators.csv`, `tab-theory.tex` |
+| Table 6, bias and RMSE on exact fGn | `make_tables.py` | `tab-accuracy.tex` |
 | Figure 1, RMSE against n | `make_rmsefig.py` | `fig-rmse.pdf` |
 | Figure 2, aggregation study | `tools/run_aggregation.sh`, `make_aggfig.py` | `aggregation.csv`, `fig-aggregation.pdf` |
-| Table 6, MSC autocorrelation | `msc_acf.py` | `tab-msc-acf.tex` |
+| Table 7, MSC autocorrelation | `msc_acf.py` | `tab-msc-acf.tex` |
 | Section 10, generation times | `timing.py` | `timing.txt` |
 | Figure 3, MSC against fBm-SGA and 3SPG | `tools/run_compare.sh`, `make_cmpfig.py` | `compare-sequential.csv`, `fig-compare.pdf` |
 
-Tables 1 to 3 describe the software and contain no computed results.
+Tables 1 to 3 describe the software and contain no computed results. The R²
+table (Table 4) and the application (Section 11: Tables 8 and 9, Figure 4) are
+not covered here.
 
 **Exactness.** Every Monte Carlo cell uses fixed seeds (1 to the number of
 replications), and the random numbers come from TestH's own xoshiro256**

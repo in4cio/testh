@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Table 6 of the paper: sample autocorrelation of MSC against fGn,
+"""Table 7 of the paper: sample autocorrelation of MSC against fGn,
 Davies-Harte, fBm-SGA and 3SPG (40 series of length 65,536, seeds 1000-1039).
 
 usage: msc_acf.py OUT.tex
