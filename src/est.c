@@ -2,6 +2,7 @@
 #include "io.h"
 #include "util.h"
 #include "est.h"
+#include "loglog.h"
 #include "reg.h"
 #include "dist.h"
 #include "stat.h"
@@ -98,6 +99,23 @@ static void est_PrintResult (
 		io_FileWr (TestHEstFile, "a", log (m), lest);
 }
 
+static void est_WriteFit (
+	const double 	*x,
+	const double 	*y,
+	int 			low,
+	int 			top)
+{
+	/* the points used in the fit, as est_PrintResult writes them for R/S,
+	 * VT and AMT, and R^2 at the highest verbosity */
+	int i;
+	if (TestHEstWrToFile == ON)
+		for (i=low; i<top; i++)
+			io_FileWr (TestHEstFile, "a", x[i], y[i]);
+	if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF && top > low)
+		reg_CoefficientOfDetermination ((double*) y + low, (double*) x + low,
+			top - low);
+}
+
 static void est_PrintH (
 	est 	e,
 	double 	h,
@@ -175,8 +193,9 @@ static double est_RescaledRangeStatisticsAux (
 	return rs_tot / pt->size;
 }
 
-double est_RescaledRangeStatistics (
-	proc_Process *pr)
+double est_RescaledRangeStatisticsFit (
+	proc_Process *pr,
+	th_loglog 	 *ll)
 {
 	if (proc_CheckProcess (pr) == ERR)
 		io_PrintErr (ERR, "invalid proc_Process structure in"
@@ -216,6 +235,8 @@ double est_RescaledRangeStatistics (
 	reg_Linear *l = reg_LeastSquareMeans (y, x, scales->conf->no, ON);
 	double Rsquared = reg_CoefficientOfDetermination (y, x, scales->conf->no);
 	dist_F (Rsquared, scales->conf->no);
+	loglog_Fill (ll, x, y, NULL, scales->conf->no, 0, scales->conf->no,
+		l->m, l->b);
 
 	double H = l->m;
 	est_PrintH (TestH_RS, H, -1, -1);
@@ -233,7 +254,8 @@ double est_RescaledRangeStatistics (
 
 static double est_AbsoluteMomentsTimeAux (
 	proc_Process *pr,
-	int 		 mom)
+	int 		 mom,
+	th_loglog 	 *ll)
 {
 	clock_t c;
 	util_TimeIt (&c);
@@ -260,6 +282,8 @@ static double est_AbsoluteMomentsTimeAux (
 	reg_Linear *l = reg_LeastSquareMeans (y, x, scales->conf->no, ON);
 	double Rsquared = reg_CoefficientOfDetermination (y, x, scales->conf->no);
 	dist_F (Rsquared, scales->conf->no);
+	loglog_Fill (ll, x, y, NULL, scales->conf->no, 0, scales->conf->no,
+		l->m, l->b);
 
 	// H = 1 + beta / mom
 	double H = 1.0 + l->m / mom;
@@ -276,8 +300,9 @@ static double est_AbsoluteMomentsTimeAux (
 }
 
 
-double est_VarianceTime (
-	proc_Process *pr)
+double est_VarianceTimeFit (
+	proc_Process *pr,
+	th_loglog 	 *ll)
 {
 	if (proc_CheckProcess (pr) == ERR)
 		io_PrintErr (ERR, "invalid proc_Process structure in"
@@ -285,12 +310,13 @@ double est_VarianceTime (
 
 	est_Init (pr, TestH_VT, ON, -1);
 
-	return est_AbsoluteMomentsTimeAux (pr, 2);
+	return est_AbsoluteMomentsTimeAux (pr, 2, ll);
 }
 
-double est_AbsoluteMomentsTime (
+double est_AbsoluteMomentsTimeFit (
 	proc_Process *pr,
-	int 		 mom)
+	int 		 mom,
+	th_loglog 	 *ll)
 {
 	if (proc_CheckProcess (pr) == ERR || mom <= 0)
 		io_PrintErr (ERR, "invalid parameters in"
@@ -298,7 +324,7 @@ double est_AbsoluteMomentsTime (
 
 	est_Init (pr, TestH_AMT, ON, mom);
 
-	return est_AbsoluteMomentsTimeAux (pr, mom);
+	return est_AbsoluteMomentsTimeAux (pr, mom, ll);
 }
 
 
@@ -463,8 +489,9 @@ double est_AutocorrelationFunction (
 }
 
 
-double est_Higuchi (
-    proc_Process    *pr)
+double est_HiguchiFit (
+    proc_Process    *pr,
+    th_loglog       *ll)
 {
     if (proc_CheckProcess (pr) == ERR)
         io_PrintErr (ERR, "invalid proc_Process structure in"
@@ -601,6 +628,10 @@ double est_Higuchi (
     }
 
     r = reg_LeastSquareMeansLimited(M, curveLength, cutMin, cutMax, OFF);
+    /* the arrays start at index 1; r.b is the slope and r.m the intercept */
+    loglog_Fill (ll, M + 1, curveLength + 1, NULL, n, cutMin - 1, cutMax - 1,
+        r.b, r.m);
+    est_WriteFit (M, curveLength, cutMin, cutMax);
 
     if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
         fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", 2 + r.b);
@@ -632,8 +663,9 @@ double est_Higuchi (
 
 
 
-double est_DetrendedFluctuationAnalysis (
-    proc_Process    *pr)
+double est_DetrendedFluctuationAnalysisFit (
+    proc_Process    *pr,
+    th_loglog       *ll)
 {
     /*
      * First-order DFA (Peng et al., 1994). The profile Y is the cumulative
@@ -708,6 +740,8 @@ double est_DetrendedFluctuationAnalysis (
     }
 
     reg_Linear r = reg_LeastSquareMeansLimited (logS, logF, 0, nSizes, OFF);
+    loglog_Fill (ll, logS, logF, NULL, nSizes, 0, nSizes, r.b, r.m);
+    est_WriteFit (logS, logF, 0, nSizes);
     double H = r.b;  /* reg_LeastSquareMeansLimited returns the slope in b */
 
     if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
@@ -724,8 +758,9 @@ double est_DetrendedFluctuationAnalysis (
 
 
 
-double est_Periodogram (
-	proc_Process 	*pr)
+double est_PeriodogramFit (
+	proc_Process 	*pr,
+	th_loglog 		*ll)
 {
 	if (proc_CheckProcess (pr) == ERR)
 		io_PrintErr (ERR, "invalid proc_Process structure in"
@@ -778,7 +813,10 @@ double est_Periodogram (
         	y[i] = log(0.0001);
     }
 
-    reg_Linear r = reg_LeastSquareMeansLimited(x, y, 0, (int) points->size * 0.02, OFF);
+    int top = (int) points->size * 0.02;
+    reg_Linear r = reg_LeastSquareMeansLimited(x, y, 0, top, OFF);
+    loglog_Fill (ll, x, y, NULL, limit, 0, top, r.b, r.m);
+    est_WriteFit (x, y, 0, top);
 
 
     if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
@@ -802,3 +840,34 @@ double est_Periodogram (
 }
 
 
+/* The public estimators: the same, without the points of the fit. */
+
+double est_RescaledRangeStatistics (proc_Process *pr)
+{
+	return est_RescaledRangeStatisticsFit (pr, NULL);
+}
+
+double est_VarianceTime (proc_Process *pr)
+{
+	return est_VarianceTimeFit (pr, NULL);
+}
+
+double est_Higuchi (proc_Process *pr)
+{
+	return est_HiguchiFit (pr, NULL);
+}
+
+double est_DetrendedFluctuationAnalysis (proc_Process *pr)
+{
+	return est_DetrendedFluctuationAnalysisFit (pr, NULL);
+}
+
+double est_Periodogram (proc_Process *pr)
+{
+	return est_PeriodogramFit (pr, NULL);
+}
+
+double est_AbsoluteMomentsTime (proc_Process *pr, int mom)
+{
+	return est_AbsoluteMomentsTimeFit (pr, mom, NULL);
+}

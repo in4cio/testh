@@ -20,7 +20,7 @@ import numpy as np
 
 from . import _core
 
-__all__ = ["generate", "estimate", "generators", "estimators", "Estimate"]
+__all__ = ["generate", "estimate", "generators", "estimators", "Estimate", "LogLog"]
 __version__ = "0.9.0"
 
 _GENERATORS = dict(_core.generator_ids())
@@ -28,15 +28,38 @@ _ESTIMATORS = dict(_core.estimator_ids())
 _SIGNALS = {"fgn": _core.FGN, "fbm": _core.FBM}
 
 
+class LogLog(NamedTuple):
+    """The log-log points behind a slope-based estimate, and the fitted line.
+
+    ``x`` and ``y`` are already on logarithmic scales, so
+    ``plt.plot(f.x, f.y, "o")`` with ``plt.plot(f.x, f.intercept + f.slope * f.x)``
+    draws the usual diagram. ``weight`` holds the regression weights; it is 0
+    for points that were computed but lie outside the fitted range. ``r2`` is
+    the (weighted) coefficient of determination over the fitted points.
+    """
+
+    x: np.ndarray
+    y: np.ndarray
+    weight: np.ndarray
+    slope: float
+    intercept: float
+    r2: float
+
+
 class Estimate(NamedTuple):
     """An estimate of the Hurst parameter.
 
     ``se`` is the standard error, or NaN for estimators that do not give one
-    (only whittle, local-whittle, gph, wavelet and mle do).
+    (only whittle, local-whittle, gph, wavelet and mle do). ``r2`` is the
+    coefficient of determination of the fitted line, or NaN for estimators
+    that fit none (ebp, heaf, whittle, local-whittle and mle). ``loglog`` is
+    the :class:`LogLog` of the fit when it was asked for, otherwise None.
     """
 
     h: float
     se: float
+    r2: float = float("nan")
+    loglog: Optional[LogLog] = None
 
 
 def generators() -> list[str]:
@@ -119,6 +142,7 @@ def estimate(
     ebp_levels: int = _core.DEFAULT_EBP_LEVELS,
     bandwidth: float = _core.DEFAULT_BANDWIDTH,
     wavelet_moments: int = _core.DEFAULT_WAVELET_MOMENTS,
+    loglog: bool = False,
 ) -> Estimate:
     """Estimate the Hurst parameter of the series ``x``.
 
@@ -135,6 +159,8 @@ def estimate(
     bandwidth : local-whittle and gph use the lowest n**bandwidth Fourier
         frequencies, 0 < bandwidth < 1.
     wavelet_moments : Daubechies vanishing moments, 1 to 4 (wavelet).
+    loglog : also return the points of the log-log diagram, in the ``loglog``
+        field of the result. It stays None for estimators that fit no line.
 
     Raises ValueError for invalid input or a series too short for the
     method, and RuntimeError when the method cannot produce an estimate.
@@ -142,9 +168,9 @@ def estimate(
     arr = np.ascontiguousarray(x, dtype=np.float64)
     if arr.ndim != 1:
         raise ValueError("x must be one-dimensional")
-    h, se = _core.estimate(
+    h, se, r2, points = _core.estimate(
         _lookup(_ESTIMATORS, method, "estimator"), arr, _signal(signal),
         int(scale_min), int(scale_max), int(moment), int(ebp_levels),
-        float(bandwidth), int(wavelet_moments),
+        float(bandwidth), int(wavelet_moments), bool(loglog),
     )
-    return Estimate(h, se)
+    return Estimate(h, se, r2, None if points is None else LogLog(*points))

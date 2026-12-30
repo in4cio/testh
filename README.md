@@ -63,6 +63,46 @@ Methods available through `testh.h`:
 
 Estimators marked SE also fill `th_result.se`.
 
+## Log-log points and R²
+
+Eight estimators read H off the slope of a line on logarithmic scales: `rs`,
+`vt`, `amt`, `higuchi`, `dfa`, `periodogram`, `gph` and `wavelet`. For these,
+`th_result.r2` holds the coefficient of determination of the fit, and
+`th_estimate_loglog` also returns the points and the line:
+
+```c
+th_loglog ll;
+if (th_estimate_loglog (TH_EST_DFA, x, n, TH_FGN, NULL, &r, &ll) == TH_OK) {
+  for (size_t i = 0; i < ll.n; i++)
+    printf ("%g %g %g\n", ll.x[i], ll.y[i], ll.weight[i]);
+  printf ("# y = %g + %g x, R2 = %g\n", ll.intercept, ll.slope, ll.r2);
+  th_loglog_free (&ll);
+}
+```
+
+`x` and `y` are already logarithms, so plot them on linear axes; `testh.h`
+lists what they are for each estimator and how H follows from the slope. A
+`weight` of 0 marks a point that was computed but lies outside the fitted range.
+The other estimators fit no line: they give `n = 0` and an R² of NaN.
+
+R² says how close the points are to the line, not how accurate H is, and it
+should not be used to rank estimators. Mean R² over 100 exact fGn series of
+4096 points, with the root mean square error of H in brackets:
+
+| H | `dfa` | `higuchi` | `gph` | `wavelet` |
+| --- | --- | --- | --- | --- |
+| 0.3 | 0.992 (0.021) | 1.000 (0.077) | 0.085 (0.043) | 0.960 (0.016) |
+| 0.5 | 0.995 (0.023) | 1.000 (0.081) | 0.004 (0.044) | 0.142 (0.016) |
+| 0.8 | 0.996 (0.028) | 1.000 (0.070) | 0.177 (0.044) | 0.981 (0.017) |
+
+- For `periodogram`, `gph` and `wavelet` the slope is zero at H = 0.5, so R²
+  goes to 0 there even when the fit is good. Single periodogram ordinates are
+  also very noisy, which keeps R² low at every H.
+- `higuchi` fits few points (4 at n = 4096) on a smooth curve, so its R² is
+  close to 1 whatever the error of H.
+- Within one estimator, a low R² or a visible bend in the points is a useful
+  warning that the series does not scale over the chosen range.
+
 The process-based interface below (`proc.h`, `gen.h`, `est.h`) is still
 available and is what the array interface is built on.
 
@@ -89,7 +129,20 @@ for name in testh.estimators():
 
 `testh.generate (method, h, n, signal="fgn"|"fbm", seed=..., ...)` returns a
 NumPy array, and `testh.estimate (method, x, signal=..., ...)` returns
-`Estimate(h, se)`, where `se` is NaN for estimators that do not give one.
+`Estimate(h, se, r2, loglog)`, where `se` and `r2` are NaN for estimators that
+do not give them. With `loglog=True` the result also carries the log-log points
+and the fitted line:
+
+```python
+import matplotlib.pyplot as plt
+
+r = testh.estimate("dfa", x, loglog=True)
+f = r.loglog                            # x, y, weight, slope, intercept, r2
+plt.plot(f.x, f.y, "o")
+plt.plot(f.x, f.intercept + f.slope * f.x)
+plt.title(f"DFA: H = {r.h:.3f}, R² = {r.r2:.3f}")
+```
+
 Invalid arguments raise `ValueError`. `mle` costs O(n^2) per likelihood
 evaluation (about 0.4 s at n = 4096, minutes at n = 65536). The C core keeps global state, so calls
 must not run concurrently from several threads.

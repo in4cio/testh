@@ -2,6 +2,8 @@
 #ifndef TESTH_WAVELET_H
 #define TESTH_WAVELET_H
 
+#include "testh.h"
+
 #include <stddef.h>
 
 #define WAV_OK      0
@@ -20,8 +22,9 @@ double wav_Trigamma (double x);
 /*
  * Abry and Veitch (1998) estimator for fGn. j1..j2 are the octaves used in
  * the fit; j2 = 0 picks the largest octave with at least 8 coefficients.
+ * The points at all octaves and the line go to ll unless it is NULL.
  */
 int wav_AbryVeitch (const double *x, size_t n, int nvm, int j1, int j2,
-	double *h, double *se);
+	double *h, double *se, th_loglog *ll);
 
 #endif

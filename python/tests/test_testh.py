@@ -120,6 +120,57 @@ def test_every_estimator_recovers_h(method):
     assert rp.h == pytest.approx(r.h, abs=1e-6)
 
 
+TO_H = {
+    "rs": lambda b: b,
+    "vt": lambda b: 1 + b / 2,
+    "amt": lambda b: 1 + b / 3,  # moment=3 below
+    "higuchi": lambda b: 2 + b,
+    "dfa": lambda b: b,
+    "periodogram": lambda b: (1 - b) / 2,
+    "gph": lambda b: b + 0.5,
+    "wavelet": lambda b: (b + 1) / 2,
+}
+
+
+@pytest.mark.parametrize("method", testh.estimators())
+@pytest.mark.parametrize("h", [0.6, 0.8])
+def test_loglog_points_reproduce_the_fit(method, h):
+    n = {"mle": 512, "ebp": 1 << 16}.get(method, 4096)
+    x = testh.generate("davies-harte", h, n, seed=21)
+    plain = testh.estimate(method, x, moment=3)
+    r = testh.estimate(method, x, moment=3, loglog=True)
+    assert r.h == plain.h and plain.loglog is None
+    if method not in TO_H:
+        assert math.isnan(r.r2) and r.loglog is None
+        return
+    f = r.loglog
+    assert r.r2 == plain.r2 == f.r2
+    assert f.x.shape == f.y.shape == f.weight.shape
+    used = f.weight > 0
+    fx, fy, w = f.x[used], f.y[used], f.weight[used]
+    slope, intercept = np.polyfit(fx, fy, 1, w=np.sqrt(w))
+    assert f.slope == pytest.approx(slope, abs=1e-8)
+    assert f.intercept == pytest.approx(intercept, abs=1e-8)
+    assert r.h == pytest.approx(TO_H[method](slope), abs=1e-8)
+    res = np.sum(w * (fy - intercept - slope * fx) ** 2)
+    tot = np.sum(w * (fy - np.average(fy, weights=w)) ** 2)
+    assert r.r2 == pytest.approx(1 - res / tot, abs=1e-8)
+
+
+def test_loglog_points_match_numpy():
+    x = testh.generate("davies-harte", 0.7, 4096, seed=22)
+    f = testh.estimate("vt", x, loglog=True).loglog
+    sizes = 2 ** np.arange(2, 10)
+    np.testing.assert_allclose(f.x, np.log(sizes))
+    var = [np.var(x.reshape(-1, s).mean(axis=1)) for s in sizes]
+    np.testing.assert_allclose(f.y, np.log(var), rtol=0.05)
+    f = testh.estimate("gph", x, loglog=True).loglog
+    lam, I = periodogram(x)
+    np.testing.assert_allclose(f.x, -2 * np.log(2 * np.sin(lam / 2)), atol=1e-9)
+    np.testing.assert_allclose(f.y, np.log(I), atol=1e-6)
+    assert np.count_nonzero(f.weight) == int(4096 ** 0.65)
+
+
 # --- NumPy references ------------------------------------------------------
 
 def test_gph_matches_numpy():

@@ -7,6 +7,7 @@
  */
 #include "testh.h"
 #include "gauss.h"
+#include "loglog.h"
 #include "msc.h"
 #include "spectral.h"
 #include "wavelet.h"
@@ -284,7 +285,7 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 
 /* estimators written directly on arrays */
 static th_status th_EstimateSpectral (th_estimator e, const double *x,
-	size_t n, th_signal sig, th_est_options o, th_result *res)
+	size_t n, th_signal sig, th_est_options o, th_result *res, th_loglog *ll)
 {
 	size_t i;
 	double h, se;
@@ -315,10 +316,10 @@ static th_status th_EstimateSpectral (th_estimator e, const double *x,
 	else if (e == TH_EST_LOCAL_WHITTLE)
 		rc = spec_LocalWhittle (y, n, o.bandwidth_exponent, &h, &se);
 	else if (e == TH_EST_GPH)
-		rc = spec_Gph (y, n, o.bandwidth_exponent, &h, &se);
+		rc = spec_Gph (y, n, o.bandwidth_exponent, &h, &se, ll);
 	else {
 		rc = wav_AbryVeitch (y, n, o.wavelet_moments, o.scale_min_log2,
-			o.scale_max_log2, &h, &se);
+			o.scale_max_log2, &h, &se, ll);
 		free (buf);
 		if (rc == WAV_NOMEM) return TH_ENOMEM;
 		if (rc == WAV_SHORT) return TH_ESHORT;
@@ -337,16 +338,30 @@ static th_status th_EstimateSpectral (th_estimator e, const double *x,
 	return TH_OK;
 }
 
-th_status th_estimate (th_estimator e, const double *x, size_t n,
-	th_signal sig, const th_est_options *opts, th_result *res)
+/* the estimators that read H off the slope of a line */
+static int th_FitsLine (th_estimator e)
+{
+	switch (e) {
+		case TH_EST_RS:
+		case TH_EST_VT:
+		case TH_EST_AMT:
+		case TH_EST_HIGUCHI:
+		case TH_EST_DFA:
+		case TH_EST_PERIODOGRAM:
+		case TH_EST_GPH:
+		case TH_EST_WAVELET:
+			return 1;
+		default:
+			return 0;
+	}
+}
+
+static th_status th_EstimateAny (th_estimator e, const double *x, size_t n,
+	th_signal sig, const th_est_options *opts, th_result *res, th_loglog *ll)
 {
 	th_est_options o = opts ? *opts : th_est_default_options ();
 	size_t i;
 
-	if (res == NULL)
-		return TH_EINVAL;
-	res->h = NAN;
-	res->se = NAN;
 	if (x == NULL || (sig != TH_FGN && sig != TH_FBM) ||
 		th_estimator_name (e) == NULL)
 		return TH_EINVAL;
@@ -364,14 +379,14 @@ th_status th_estimate (th_estimator e, const double *x, size_t n,
 		if (o.wavelet_moments < 1 || o.wavelet_moments > 4 ||
 			o.scale_min_log2 < 1 || o.scale_max_log2 < 0)
 			return TH_EINVAL;
-		return th_EstimateSpectral (e, x, n, sig, o, res);
+		return th_EstimateSpectral (e, x, n, sig, o, res, ll);
 	}
 	if (e == TH_EST_WHITTLE || e == TH_EST_LOCAL_WHITTLE || e == TH_EST_GPH ||
 		e == TH_EST_MLE) {
 		if ((e == TH_EST_LOCAL_WHITTLE || e == TH_EST_GPH) &&
 			!(o.bandwidth_exponent > 0.0 && o.bandwidth_exponent < 1.0))
 			return TH_EINVAL;
-		return th_EstimateSpectral (e, x, n, sig, o, res);
+		return th_EstimateSpectral (e, x, n, sig, o, res, ll);
 	}
 
 	/* the periodogram's FFT needs a power-of-two length: use the first 2^k */
@@ -420,14 +435,14 @@ th_status th_estimate (th_estimator e, const double *x, size_t n,
 
 	double h = NAN;
 	switch (e) {
-		case TH_EST_RS:          h = est_RescaledRangeStatistics (pr); break;
-		case TH_EST_VT:          h = est_VarianceTime (pr); break;
-		case TH_EST_AMT:         h = est_AbsoluteMomentsTime (pr, o.moment); break;
+		case TH_EST_RS:          h = est_RescaledRangeStatisticsFit (pr, ll); break;
+		case TH_EST_VT:          h = est_VarianceTimeFit (pr, ll); break;
+		case TH_EST_AMT:         h = est_AbsoluteMomentsTimeFit (pr, o.moment, ll); break;
 		case TH_EST_EBP:         h = est_EmbeddedBranchingProcess (pr, o.ebp_levels); break;
 		case TH_EST_HEAF:        h = est_AutocorrelationFunction (pr); break;
-		case TH_EST_HIGUCHI:     h = est_Higuchi (pr); break;
-		case TH_EST_DFA:         h = est_DetrendedFluctuationAnalysis (pr); break;
-		case TH_EST_PERIODOGRAM: h = est_Periodogram (pr); break;
+		case TH_EST_HIGUCHI:     h = est_HiguchiFit (pr, ll); break;
+		case TH_EST_DFA:         h = est_DetrendedFluctuationAnalysisFit (pr, ll); break;
+		case TH_EST_PERIODOGRAM: h = est_PeriodogramFit (pr, ll); break;
 		default: break;
 	}
 	th_Restore (q);
@@ -439,4 +454,37 @@ th_status th_estimate (th_estimator e, const double *x, size_t n,
 		return TH_EFAILED;
 	res->h = h;
 	return TH_OK;
+}
+
+th_status th_estimate_loglog (th_estimator e, const double *x, size_t n,
+	th_signal sig, const th_est_options *opts, th_result *res, th_loglog *ll)
+{
+	th_loglog fit = { 0, NULL, NULL, NULL, NAN, NAN, NAN };
+
+	if (ll != NULL)
+		*ll = fit;
+	if (res == NULL)
+		return TH_EINVAL;
+	res->h = res->se = res->r2 = NAN;
+
+	th_status st = th_EstimateAny (e, x, n, sig, opts, res, &fit);
+	if (st == TH_OK && th_FitsLine (e) && fit.x == NULL)
+		st = TH_ENOMEM;
+	if (st != TH_OK) {
+		res->h = res->se = NAN;
+		th_loglog_free (&fit);
+		return st;
+	}
+	res->r2 = fit.r2;
+	if (ll != NULL)
+		*ll = fit;
+	else
+		th_loglog_free (&fit);
+	return TH_OK;
+}
+
+th_status th_estimate (th_estimator e, const double *x, size_t n,
+	th_signal sig, const th_est_options *opts, th_result *res)
+{
+	return th_estimate_loglog (e, x, n, sig, opts, res, NULL);
 }
