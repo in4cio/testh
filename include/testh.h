@@ -7,8 +7,8 @@
  * reproducible and the calls are safe to wrap from other languages.
  *
  * The older proc_Process interface (proc.h, gen.h, est.h) remains available.
- * Calls into this interface are not thread-safe yet: the library still keeps
- * global RNG and verbosity state.
+ * Apart from streams (th_stream), calls into this interface are not
+ * thread-safe yet: the library still keeps global RNG and verbosity state.
  */
 #ifndef TESTH_H
 #define TESTH_H
@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define TESTH_API_VERSION 2
+#define TESTH_API_VERSION 3
 
 typedef enum {
 	TH_OK = 0,
@@ -74,7 +74,8 @@ typedef enum {
 
 typedef struct {
 	int renewal_sources;       /* TH_GEN_RENEWAL: number of on/off sources */
-	int levels;                /* TH_GEN_FBM_SGA (power of two) and TH_GEN_3SPG */
+	int levels;                /* TH_GEN_FBM_SGA (power of two) and TH_GEN_3SPG,
+	                            * at most 32 */
 	double arfima_phi;         /* TH_GEN_ARFIMA: AR(1) coefficient, |phi| < 1 */
 	double arfima_theta;       /* TH_GEN_ARFIMA: MA(1) coefficient, |theta| < 1 */
 	int msc_lags;              /* TH_GEN_MSC: single past values conditioned on, q */
@@ -141,6 +142,39 @@ th_est_options th_est_default_options (void);
 /* Fill out[0..n-1] with a series of the given generator. opts may be NULL. */
 th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 	uint64_t seed, const th_gen_options *opts, double *out);
+
+/*
+ * Streams: the sequential generators, any number of values at a time and
+ * without fixing the length. How the values are split into calls does not
+ * matter, and a stream gives the same values as th_generate with the same
+ * seed and options. Each stream has its own random numbers: other streams and
+ * calls to th_generate do not affect it, and different streams may be used
+ * from different threads.
+ */
+typedef struct th_stream th_stream;
+
+/* 1 for the generators that can stream: TH_GEN_GAUSSIAN, TH_GEN_FBM_SGA,
+ * TH_GEN_3SPG and TH_GEN_MSC. The others return TH_EINVAL. */
+int th_generator_can_stream (th_generator g);
+
+/*
+ * Defaults for a stream: as th_gen_default_options, but with 32 levels and an
+ * MSC window of 2^20 values. TH_GEN_FBM_SGA starts afresh, independent of the
+ * past, every 2^levels values. TH_GEN_MSC keeps the window in memory (8 MB by
+ * default) and loses correlation gradually beyond it; a stream cannot cover
+ * the whole past, so msc_window_log2 = 0 returns TH_EINVAL.
+ */
+th_gen_options th_stream_default_options (void);
+
+/* Open a stream in *s (NULL on error). opts may be NULL for the defaults. */
+th_status th_stream_open (th_stream **s, th_generator g, double h,
+	th_signal sig, uint64_t seed, const th_gen_options *opts);
+
+/* Write the next n values to out[0..n-1]. */
+th_status th_stream_next (th_stream *s, double *out, size_t n);
+
+/* Free the stream; NULL is allowed. */
+void th_stream_close (th_stream *s);
 
 /* Estimate H from x[0..n-1]. sig says whether x is noise or a path; the
  * estimators that need the other form convert internally. opts may be NULL. */

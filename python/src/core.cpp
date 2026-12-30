@@ -56,6 +56,37 @@ static Array1D generate (int g, double h, size_t n, int sig, uint64_t seed,
 	return Array1D (out, {n}, owner);
 }
 
+// owns a th_stream; the C side keeps no global state for it
+struct Stream {
+	th_stream *s = nullptr;
+	Stream (int g, double h, int sig, uint64_t seed, int levels, int msc_lags,
+		int msc_window_log2)
+	{
+		th_gen_options o = th_stream_default_options ();
+		o.levels = levels;
+		o.msc_lags = msc_lags;
+		o.msc_window_log2 = msc_window_log2;
+		check (th_stream_open (&s, (th_generator) g, h, (th_signal) sig, seed, &o));
+	}
+	Stream (const Stream &) = delete;
+	Stream &operator= (const Stream &) = delete;
+	~Stream () { th_stream_close (s); }
+
+	double next ()
+	{
+		double v;
+		check (th_stream_next (s, &v, 1));
+		return v;
+	}
+	Array1D read (size_t n)
+	{
+		double *out = new double[n > 0 ? n : 1];
+		th_stream_next (s, out, n);   /* cannot fail: s and out are valid */
+		nb::capsule owner (out, [] (void *p) noexcept { delete[] (double *) p; });
+		return Array1D (out, {n}, owner);
+	}
+};
+
 static Array1D own (double *p, size_t n)
 {
 	nb::capsule owner (p, [] (void *q) noexcept { free (q); });
@@ -94,6 +125,15 @@ static std::vector<std::pair<std::string, int>> generator_ids ()
 	return v;
 }
 
+static std::vector<std::string> stream_names ()
+{
+	std::vector<std::string> v;
+	for (int i=0; i<64; i++)
+		if (th_generator_can_stream ((th_generator) i))
+			v.emplace_back (th_generator_name ((th_generator) i));
+	return v;
+}
+
 static std::vector<std::pair<std::string, int>> estimator_ids ()
 {
 	std::vector<std::pair<std::string, int>> v;
@@ -115,6 +155,9 @@ NB_MODULE (_core, m)
 	m.attr ("DEFAULT_LEVELS") = g.levels;
 	m.attr ("DEFAULT_MSC_LAGS") = g.msc_lags;
 	m.attr ("DEFAULT_MSC_WINDOW_LOG2") = g.msc_window_log2;
+	th_gen_options s = th_stream_default_options ();
+	m.attr ("DEFAULT_STREAM_LEVELS") = s.levels;
+	m.attr ("DEFAULT_STREAM_MSC_WINDOW_LOG2") = s.msc_window_log2;
 	m.attr ("DEFAULT_SCALE_MIN") = e.scale_min_log2;
 	m.attr ("DEFAULT_SCALE_MAX") = e.scale_max_log2;
 	m.attr ("DEFAULT_MOMENT") = e.moment;
@@ -122,7 +165,13 @@ NB_MODULE (_core, m)
 	m.attr ("DEFAULT_BANDWIDTH") = e.bandwidth_exponent;
 	m.attr ("DEFAULT_WAVELET_MOMENTS") = e.wavelet_moments;
 
+	nb::class_<Stream> (m, "Stream")
+		.def (nb::init<int, double, int, uint64_t, int, int, int> ())
+		.def ("next", &Stream::next)
+		.def ("read", &Stream::read);
+
 	m.def ("generate", &generate);
+	m.def ("stream_names", &stream_names);
 	m.def ("estimate", &estimate);
 	m.def ("generator_ids", &generator_ids);
 	m.def ("estimator_ids", &estimator_ids);

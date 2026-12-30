@@ -8,6 +8,7 @@
  */
 
 #include "rng.h"
+#include "normal.h"
 
 #include <stdlib.h>
 #include <time.h>
@@ -15,11 +16,6 @@
 static uint64_t rng_state[4];
 static int rng_seeded = 0;
 static unsigned long rng_generation = 0;
-
-static uint64_t rng_Rotl (uint64_t x, int k)
-{
-	return (x << k) | (x >> (64 - k));
-}
 
 static uint64_t rng_SplitMix64 (uint64_t *x)
 {
@@ -29,11 +25,16 @@ static uint64_t rng_SplitMix64 (uint64_t *x)
 	return z ^ (z >> 31);
 }
 
-void rng_Seed (uint64_t seed)
+void rng_SeedState (uint64_t s[4], uint64_t seed)
 {
 	int i;
 	for (i=0; i<4; i++)
-		rng_state[i] = rng_SplitMix64 (&seed);
+		s[i] = rng_SplitMix64 (&seed);
+}
+
+void rng_Seed (uint64_t seed)
+{
+	rng_SeedState (rng_state, seed);
 	rng_seeded = 1;
 	rng_generation++;
 }
@@ -52,26 +53,21 @@ static void rng_SeedDefault (void)
 		rng_Seed ((uint64_t) time (NULL) ^ (uint64_t) clock ());
 }
 
-uint64_t rng_UInt64 (void)
+uint64_t *rng_GlobalState (void)
 {
-	uint64_t result, t;
 	if (!rng_seeded)
 		rng_SeedDefault ();
-	result = rng_Rotl (rng_state[1] * 5, 7) * 9;
-	t = rng_state[1] << 17;
-	rng_state[2] ^= rng_state[0];
-	rng_state[3] ^= rng_state[1];
-	rng_state[1] ^= rng_state[2];
-	rng_state[0] ^= rng_state[3];
-	rng_state[2] ^= t;
-	rng_state[3] = rng_Rotl (rng_state[3], 45);
-	return result;
+	return rng_state;
+}
+
+uint64_t rng_UInt64 (void)
+{
+	return rng_Next (rng_GlobalState ());
 }
 
 double rng_Uniform (void)
 {
-	/* 53 random bits, shifted by half a step so 0 and 1 are never returned */
-	return ((double) (rng_UInt64 () >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+	return rng_UniformFrom (rng_GlobalState ());
 }
 
 void rng_MT19937_sgenrand (void)

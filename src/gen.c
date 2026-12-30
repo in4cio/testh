@@ -1,4 +1,5 @@
 
+#include "seq.h"
 #include "io.h"
 #include "util.h"
 #include "gen.h"
@@ -423,41 +424,16 @@ proc_Process* gen_AggRenewal (
 	return pr;
 }
 
-static double* gen_PersistenceProbabilities (
-	double 	h,
-	int 	scale_no)
+static double gen_Polar (void *ctx)
 {
-	double *prob = (double*) util_MemMalloc (scale_no * sizeof (double));
-	double *expv = (double*) util_MemMalloc (scale_no * sizeof (double));
-	int i;
-	unsigned long long scale = 4;
+	(void) ctx;
+	return dist_GaussPolar ();
+}
 
-	prob[0] = pow(2, 2 * h - 2);
-	expv[0] = pow(2, 2 * h - 2);
-
-	if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF) {
-		fprintf (stdout, "\n\t    Persistence Probabilities\n");
-		fprintf (stdout, "\tscale\t  prob\t\t  expv\n");
-		fprintf (stdout, " %10d\t%.10lf\t%.10lf\n",
-			2, prob[0], expv[0]);
-	}
-
-	for (i=1; i<scale_no; i++) {
-		prob[i] = (2 * pow(scale, 2 * h - 2) - pow(scale / 2, 2 * h - 2))
-				/ (2 * expv[i - 1] * expv[i - 1])
-				+ 0.5;
-
-		expv[i] = expv[i - 1] * prob[i];
-
-		if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF)
-			fprintf (stdout, " %10lld\t%.10lf\t%.10lf\n",
-				scale, prob[i], expv[i]);
-
-		scale = scale * 2;
-	}
-
-	util_MemFree (expv);
-	return prob;
+static double gen_BoxMuller (void *ctx)
+{
+	(void) ctx;
+	return dist_GaussBoxMuller ();
 }
 
 proc_Process* gen_fBmSequentialGenerationAlgorithm (
@@ -470,6 +446,7 @@ proc_Process* gen_fBmSequentialGenerationAlgorithm (
 	 * are only valid for persistent processes, H >= 0.5 (Inacio et al.,
 	 * 2012); for H < 0.5 the output becomes NaN */
 	if (N <= 0 || !io_CheckPowerOfTwo (scale_no) ||
+		scale_no > SEQ_MAX_LEVELS ||
 		(sig != TestH_fGn && sig != TestH_fBm) ||
 		io_CheckH (h) == ERR || h < 0.5)
 		  io_PrintErr (ERR, "invalid parameters in"
@@ -479,68 +456,26 @@ proc_Process* gen_fBmSequentialGenerationAlgorithm (
 	util_TimeIt (&c);
 	gen_PrintHeader (TestH_fBmSGA);
    
-	int 	p, i, m;    
-	double 	proba, var;
-	double 	point, prevPoint, pastPoint;
-	double 	*points, *pastPoints, *prob;
+	int 	i;
+	seq_Sga g;
+	double 	*points = (double*) util_MemMalloc (N * sizeof (double));
 
-	points 		= (double*) util_MemMalloc (N * sizeof (double));
-	pastPoints  = (double*) util_MemMalloc (scale_no * sizeof (double));
-	prob 		= gen_PersistenceProbabilities (h, scale_no);
-
-	point = prevPoint = pastPoint = 0.0;
-	proba = var = 0.0;
-
-	for (p=0; p<N; p++) {
-		// fprintf (stdout, "p %d\n", p);
-		m = 2;
-		if ((p == 0)
-			// 1 << scale_no = 1 * 2^scale_no
-			| ((p % (1 << scale_no)) == 0)) {
-
-			point = dist_GaussPolar ();
-			// fprintf (stdout, " gauss %lf\n", point);
-			for (i=0; i<scale_no; i++)
-				pastPoints[i] = point;
-		} else {
-			int index, foundPrLevel;
-			index = foundPrLevel = 0;
-			while ((index < scale_no)
-					& (!foundPrLevel)) {
-				/* fprintf (stdout, " index %d m %d %% %d %lf\n", 
-					index, m, p % m, m / 2); */
-				if (p % m == m / 2)
-					foundPrLevel = 1;
-				else
-					index++;
-				m *= 2;
-			}
-
-			proba = prob[index];
-			pastPoint = pastPoints[index];
-			var = sqrt (proba * (4 - proba * 4));
-
-			point = (var * dist_GaussPolar ())
-					+ (pastPoint * (2 * proba - 1));
-			for (i=0; i<index; i++)
-				pastPoints[i] = point;
-		}
-
-		if (sig == TestH_fBm) {
-			point 	 += prevPoint;
-			prevPoint = point;
-		}
-		points[p] = point;
+	seq_SgaInit (&g, h, scale_no);
+	if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF) {
+		fprintf (stdout, "\n\t    Persistence Probabilities\n");
+		fprintf (stdout, "\tscale\t  prob\t\t  expv\n");
+		for (i=0; i<scale_no; i++)
+			fprintf (stdout, " %10llu\t%.10lf\t%.10lf\n",
+				2ULL << i, g.prob[i], g.expv[i]);
 	}
+	seq_SgaFill (&g, gen_Polar, NULL, points, N);
+	if (sig == TestH_fBm)
+		for (i=1; i<N; i++)
+			points[i] += points[i-1];
 
 	proc_Process *pr = proc_CreateProcess ("fBmSequentialGenerationAlgorithm", 
 		points, NULL, N, sig);
-	long int mem = sizeof (points) * N +
-				sizeof (prob) * scale_no * 2 +
-				sizeof (pastPoints) * scale_no;
-	util_MemWr (mem);
-	util_MemFree (prob);
-	util_MemFree (pastPoints);
+	util_MemWr ((long) (sizeof (double) * N + sizeof (g)));
 	util_MemFree (points);
 	util_TimeWr (&c);
 	return pr;
@@ -553,6 +488,7 @@ proc_Process* gen_SimpleSelfSimilarProcessGenerator (
 	tosig 	sig)
 {
 	if (N <= 0 || (sig != TestH_fGn && sig != TestH_fBm) || 
+		scale_no < 2 || scale_no > SEQ_MAX_LEVELS ||
 		io_CheckH (h) == ERR)
 		io_PrintErr (ERR, "invalid parameters in" 
 			" gen_SimpleSelfSimilarProcessGenerator");
@@ -561,100 +497,19 @@ proc_Process* gen_SimpleSelfSimilarProcessGenerator (
 	util_TimeIt (&c);
 	gen_PrintHeader (TestH_3SPG);
 
-	int 	i, s_1, p, m;
-	double 	point, prob, prevPoint, pastPoint, var;
-	double 	*probs, *points, *mirroredLevel, *prevPoints;
-	
-	prob 			= pow (2, 2 * h - 2);
+	int 	i;
+	seq_3spg g;
+	double 	*points = (double*) util_MemMalloc (N * sizeof (double));
 
-	points 			= (double*) util_MemMalloc (N * sizeof (double));
-	probs 			= (double*) util_MemMalloc (scale_no * sizeof(double));
-	mirroredLevel 	= (double*) util_MemMalloc (scale_no * sizeof(double));
-	prevPoints 		= (double*) util_MemMalloc (scale_no * sizeof(double));
-
-	prevPoint = 0.0;
-	double prop1 = 1;
-	double prop2 = prob;
-
-	for(i=0; i<scale_no; i++){
-		prevPoints[i] = 0;
-		mirroredLevel[i] = 0;
-		if (i < scale_no - 1) {
-			probs[i] = sqrt (prop1 - prop2);
-			if (i == scale_no - 2)
-				probs[scale_no - 1] = sqrt (prop2);
-			prop1 *= prob;
-			prop2 *= prob;
-		}
-	}
-
-	for (p=0; p<N; p++) {
-		m = 2;
-		s_1 = 1;
-		if ((p == 0) || ((p % (1L << scale_no)) == 0)) {
-			pastPoint = 0.0;
-			var = 0.0;
-			point = 0.0;
-			for (i = 0; i < scale_no; i++) {
-				if (p == 0)
-					prevPoints[i] = dist_GaussBoxMuller ();
-				else {
-					pastPoint = mirroredLevel[i] * prevPoints[i];
-					/* (2p-1)^2 + 4p(1-p) = 1 keeps unit variance */
-					var = sqrt (2 * prob * (2 - 2 * prob));
-					prevPoints[i] = (var * dist_GaussBoxMuller ()) + 
-								(pastPoint * (2 * prob - 1));
-				}
-				point += prevPoints[i] * probs[i];
-				mirroredLevel[i] = 1;
-			}
-		} else {
-			int index = 0;
-			int foundPrLevel = 0;
-			
-			while ((index < scale_no) && (foundPrLevel != 1)) {
-				if ((p & s_1) == (m >> 1))
-					foundPrLevel = 1;
-				else
-					index++;
-				m = m << 1;
-				s_1 = (s_1 << 1) ^ 0x01;
-			}
-
-			point -= mirroredLevel[index] * probs[index] * prevPoints[index];
-			mirroredLevel[index] *= -1;
-			point += mirroredLevel[index] * probs[index] * prevPoints[index];
-
-			for (i=0; i<index; i++) {
-				double pointAux = mirroredLevel[i] * prevPoints[i];
-				point -= mirroredLevel[i] * probs[i] * prevPoints[i];
-				var = sqrt (2 * prob * (2 - 2 * prob));
-				prevPoints[i] = (var * dist_GaussBoxMuller ()) + 
-							(pointAux * (2 * prob - 1));
-				mirroredLevel[i] = 1;
-				point += mirroredLevel[i] * probs[i] * prevPoints[i];
-			}
-		}
-
-		/* point is the generator's running state: cumulate a copy */
-		if (sig == TestH_fBm) {
-			prevPoint += point;
-			points[p] = prevPoint;
-		} else
-			points[p] = point;
-	}
+	seq_3spgInit (&g, h, scale_no);
+	seq_3spgFill (&g, gen_BoxMuller, NULL, points, N);
+	if (sig == TestH_fBm)
+		for (i=1; i<N; i++)
+			points[i] += points[i-1];
 
 	proc_Process *pr = proc_CreateProcess ("SimpleSelfSimilarProcessGenerator", 
 		points, NULL, N, sig);
-
-	long int mem = sizeof (points) * N +
-				sizeof (probs) * scale_no +
-				sizeof (prevPoints) * scale_no +
-				sizeof (mirroredLevel) * scale_no;
-	util_MemWr (mem);
-	util_MemFree (probs);
-	util_MemFree (prevPoints);
-	util_MemFree (mirroredLevel);
+	util_MemWr ((long) (sizeof (double) * N + sizeof (g)));
 	util_MemFree (points);
 	util_TimeWr (&c);
 	return pr;

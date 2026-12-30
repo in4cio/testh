@@ -120,6 +120,38 @@ def test_every_estimator_recovers_h(method):
     assert rp.h == pytest.approx(r.h, abs=1e-6)
 
 
+@pytest.mark.parametrize("method", testh.stream_generators())
+@pytest.mark.parametrize("signal", ["fgn", "fbm"])
+def test_stream_matches_generate(method, signal):
+    opts = dict(signal=signal, seed=5, levels=8, msc_window_log2=6)
+    x = testh.generate(method, 0.7, 2000, **opts)
+    s = testh.Stream(method, 0.7, **opts)
+    other = testh.Stream(method, 0.7, seed=6)
+    got = [s.read(700)]
+    other.read(33)
+    testh.generate(method, 0.7, 11, seed=1)
+    got.append([next(s) for _ in range(300)])
+    got.append(s.read(0))
+    got.append(s.read(1000))
+    assert np.array_equal(np.concatenate(got), x)
+
+
+def test_stream_iterates_and_checks_arguments():
+    assert testh.stream_generators() == ["gaussian", "fbm-sga", "3spg", "msc"]
+    first = [v for v, _ in zip(testh.Stream("msc", 0.3, seed=2), range(5))]
+    assert first == list(testh.generate("msc", 0.3, 5, seed=2))
+    with pytest.raises(ValueError, match="unknown stream generator"):
+        testh.Stream("davies-harte", 0.7)
+    with pytest.raises(ValueError, match="Hurst"):
+        testh.Stream("fbm-sga", 0.3)
+    with pytest.raises(ValueError):
+        testh.Stream("msc", 0.7, msc_window_log2=0)
+    with pytest.raises(ValueError, match="seed"):
+        testh.Stream("msc", 0.7, seed=-1)
+    with pytest.raises(ValueError):
+        testh.Stream("msc", 0.7).read(-1)
+
+
 TO_H = {
     "rs": lambda b: b,
     "vt": lambda b: 1 + b / 2,

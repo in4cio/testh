@@ -20,10 +20,10 @@ LIBS 	= -lm
 _DEPS = func.h reg.h dist.h est.h gen.h stat.h rng.h proc.h util.h io.h batt.h sim.h
 DEPS  = $(patsubst %,$(IDIR)/%,$(_DEPS))
 
-_OBJ = func.o reg.o dist.o est.o gen.o stat.o util.o io.o rng.o proc.o batt.o sim.o loglog.o test.o
+_OBJ = func.o reg.o dist.o est.o gen.o stat.o util.o io.o rng.o proc.o batt.o sim.o loglog.o seq.o test.o
 OBJ  = $(patsubst %,$(ODIR)/%,$(_OBJ))
 
-_OBJ_H = func.o reg.o dist.o est.o gen.o stat.o util.o io.o rng.o proc.o batt.o sim.o loglog.o testH.o
+_OBJ_H = func.o reg.o dist.o est.o gen.o stat.o util.o io.o rng.o proc.o batt.o sim.o loglog.o seq.o testH.o
 OBJ_H  = $(patsubst %,$(ODIR)/%,$(_OBJ_H))
 
 

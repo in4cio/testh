@@ -9,6 +9,7 @@
 #include "gauss.h"
 #include "loglog.h"
 #include "msc.h"
+#include "seq.h"
 #include "spectral.h"
 #include "wavelet.h"
 
@@ -196,17 +197,11 @@ static int th_IsPowerOfTwo (int v)
 	return v > 0 && (v & (v - 1)) == 0;
 }
 
-th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
-	uint64_t seed, const th_gen_options *opts, double *out)
+th_status th_check_generator (th_generator g, double h, size_t n,
+	th_signal sig, const th_gen_options *opts)
 {
-	th_gen_options o = opts ? *opts : th_gen_default_options ();
-	tosig s;
-
-	if (out == NULL || n == 0 || n > TH_MAX_N)
-		return n > TH_MAX_N ? TH_ESHORT : TH_EINVAL;
-	if (sig == TH_FGN) s = TestH_fGn;
-	else if (sig == TH_FBM) s = TestH_fBm;
-	else return TH_EINVAL;
+	if (sig != TH_FGN && sig != TH_FBM)
+		return TH_EINVAL;
 	if (g != TH_GEN_GAUSSIAN && !(h > 0.0 && h < 1.0))
 		return TH_EDOMAIN;
 
@@ -218,30 +213,44 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 			break;
 		case TH_GEN_RENEWAL:
 			if (!(h > 0.5)) return TH_EDOMAIN;
-			if (o.renewal_sources <= 0) return TH_EINVAL;
+			if (opts->renewal_sources <= 0) return TH_EINVAL;
 			break;
 		case TH_GEN_FBM_SGA:
 			if (h < 0.5) return TH_EDOMAIN;
-			if (!th_IsPowerOfTwo (o.levels) || o.levels > 30) return TH_EINVAL;
+			if (!th_IsPowerOfTwo (opts->levels) || opts->levels > SEQ_MAX_LEVELS) return TH_EINVAL;
 			break;
 		case TH_GEN_3SPG:
-			if (o.levels < 2 || o.levels > 30) return TH_EINVAL;
+			if (opts->levels < 2 || opts->levels > SEQ_MAX_LEVELS) return TH_EINVAL;
 			break;
 		case TH_GEN_CHOLESKY:
 			if (n > TH_CHOLESKY_MAX_N) return TH_EINVAL;
 			break;
 		case TH_GEN_ARFIMA:
-			if (!(fabs (o.arfima_phi) < 1.0) || !(fabs (o.arfima_theta) < 1.0))
+			if (!(fabs (opts->arfima_phi) < 1.0) || !(fabs (opts->arfima_theta) < 1.0))
 				return TH_EINVAL;
 			break;
 		case TH_GEN_MSC:
-			if (o.msc_lags < 1 || o.msc_lags > 64 || o.msc_window_log2 < 0 ||
-				o.msc_window_log2 > 40)
+			if (opts->msc_lags < 1 || opts->msc_lags > 64 || opts->msc_window_log2 < 0 ||
+				opts->msc_window_log2 > 40)
 				return TH_EINVAL;
 			break;
 		default:
 			return TH_EINVAL;
 	}
+	return TH_OK;
+}
+
+th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
+	uint64_t seed, const th_gen_options *opts, double *out)
+{
+	th_gen_options o = opts ? *opts : th_gen_default_options ();
+
+	if (out == NULL || n == 0 || n > TH_MAX_N)
+		return n > TH_MAX_N ? TH_ESHORT : TH_EINVAL;
+	th_status check = th_check_generator (g, h, n, sig, &o);
+	if (check != TH_OK)
+		return check;
+	tosig s = sig == TH_FGN ? TestH_fGn : TestH_fBm;
 
 	if (g == TH_GEN_CHOLESKY || g == TH_GEN_ARFIMA || g == TH_GEN_MSC) {
 		th_status st;
