@@ -3,6 +3,7 @@
  * the periodogram, the spectral density of fGn, and the estimators.
  */
 #include "spectral.h"
+#include "loglog.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -291,7 +292,8 @@ int spec_LocalWhittle (const double *x, size_t n, double alpha,
 	return SPEC_OK;
 }
 
-int spec_Gph (const double *x, size_t n, double alpha, double *h, double *se)
+int spec_Gph (const double *x, size_t n, double alpha, double *h, double *se,
+	th_loglog *ll)
 {
 	spec_Data s;
 	size_t j;
@@ -319,9 +321,20 @@ int spec_Gph (const double *x, size_t n, double alpha, double *h, double *se)
 		sxx += X * X;
 		sxy += X * (log (s.I[j]) - my);
 	}
-	spec_Release (&s);
-	if (!(sxx > 0.0))
+	if (!(sxx > 0.0)) {
+		spec_Release (&s);
 		return SPEC_FAILED;
+	}
+	if (ll != NULL) {
+		/* s is released below, so its arrays can hold the logarithms */
+		double *X = (double *) s.lambda, *Y = (double *) s.I;
+		for (j=0; j<s.m; j++) {
+			X[j] = -2.0 * log (2.0 * sin (0.5 * X[j]));
+			Y[j] = log (Y[j]);
+		}
+		loglog_Fill (ll, X, Y, NULL, s.m, 0, m, sxy / sxx, my - sxy / sxx * mx);
+	}
+	spec_Release (&s);
 	*h = sxy / sxx + 0.5;
 	*se = sqrt (M_PI * M_PI / 6.0 / sxx);
 	return SPEC_OK;

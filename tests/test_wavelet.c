@@ -51,20 +51,20 @@ int main (void)
 	for (h10=2; h10<=8; h10+=3) {
 		double h = h10 / 10.0, est, se;
 		th_generate (TH_GEN_DAVIES_HARTE, h, n, TH_FGN, 20 + h10, NULL, x);
-		CHECK (wav_AbryVeitch (x, n, 1, 2, 0, &est, &se) == WAV_OK);
+		CHECK (wav_AbryVeitch (x, n, 1, 2, 0, &est, &se, NULL) == WAV_OK);
 		CHECK (se > 0.005 && se < 0.02);
 		CHECK_NEAR (est, h, 4.0 * se);
 		/* longer filters are fine for H >= 1/2 */
 		if (h10 >= 5) {
-			CHECK (wav_AbryVeitch (x, n, 3, 2, 0, &est, &se) == WAV_OK);
+			CHECK (wav_AbryVeitch (x, n, 3, 2, 0, &est, &se, NULL) == WAV_OK);
 			CHECK_NEAR (est, h, 4.0 * se);
 		}
 	}
 
-	CHECK (wav_AbryVeitch (x, n, 0, 2, 0, NULL, NULL) == WAV_EINVAL);
+	CHECK (wav_AbryVeitch (x, n, 0, 2, 0, NULL, NULL, NULL) == WAV_EINVAL);
 	double est, se;
-	CHECK (wav_AbryVeitch (x, n, 1, 2, 30, &est, &se) == WAV_SHORT);
-	CHECK (wav_AbryVeitch (x, 64, 1, 2, 0, &est, &se) == WAV_SHORT);
+	CHECK (wav_AbryVeitch (x, n, 1, 2, 30, &est, &se, NULL) == WAV_SHORT);
+	CHECK (wav_AbryVeitch (x, 64, 1, 2, 0, &est, &se, NULL) == WAV_SHORT);
 
 	CHECK_DONE ();
 }

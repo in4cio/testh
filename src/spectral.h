@@ -3,6 +3,8 @@
 #ifndef TESTH_SPECTRAL_H
 #define TESTH_SPECTRAL_H
 
+#include "testh.h"
+
 #include <stddef.h>
 
 #define SPEC_OK      0
@@ -36,7 +38,9 @@ int spec_LocalWhittle (const double *x, size_t n, double alpha,
 /* Geweke and Porter-Hudak (1983) log-periodogram regression over the
  * first m = floor(n^alpha) Fourier frequencies, regressor
  * -2 log(2 sin(lambda / 2)). SE from the log-periodogram error variance
- * pi^2 / 6 (Robinson, 1995b). */
-int spec_Gph (const double *x, size_t n, double alpha, double *h, double *se);
+ * pi^2 / 6 (Robinson, 1995b). The points at all Fourier frequencies and the
+ * line go to ll unless it is NULL. */
+int spec_Gph (const double *x, size_t n, double alpha, double *h, double *se,
+	th_loglog *ll);
 
 #endif

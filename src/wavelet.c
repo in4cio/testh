@@ -9,6 +9,7 @@
  * octaves when H < 1/2 (see docs/known-defects.md).
  */
 #include "wavelet.h"
+#include "loglog.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -62,7 +63,7 @@ double wav_Trigamma (double x)
 }
 
 int wav_AbryVeitch (const double *x, size_t n, int nvm, int j1, int j2,
-	double *h, double *se)
+	double *h, double *se, th_loglog *ll)
 {
 	const double *lo;
 	int L = wav_Daubechies (nvm, &lo), j, J;
@@ -112,11 +113,17 @@ int wav_AbryVeitch (const double *x, size_t n, int nvm, int j1, int j2,
 	if (j2 > J || j2 - j1 < 2)
 		return WAV_SHORT;
 
+	double oct[64], ly[64], lw[64];
 	double S0 = 0.0, S1 = 0.0, S2 = 0.0, T0 = 0.0, T1 = 0.0;
-	for (j=j1; j<=j2; j++) {
+	for (j=1; j<=J; j++) {
 		double nn = nj[j-1];
 		double y = log2 (mu[j-1]) - (wav_Digamma (nn / 2.0) / log (2.0) - log2 (nn / 2.0));
 		double w = log (2.0) * log (2.0) / wav_Trigamma (nn / 2.0);
+		oct[j-1] = j;
+		ly[j-1] = y;
+		lw[j-1] = j >= j1 && j <= j2 ? w : 0.0;
+		if (lw[j-1] == 0.0)
+			continue;
 		S0 += w; S1 += w * j; S2 += w * j * j;
 		T0 += w * y; T1 += w * j * y;
 	}
@@ -126,5 +133,6 @@ int wav_AbryVeitch (const double *x, size_t n, int nvm, int j1, int j2,
 	double slope = (S0 * T1 - S1 * T0) / det;
 	*h = 0.5 * (slope + 1.0);
 	*se = 0.5 * sqrt (S0 / det);
+	loglog_Fill (ll, oct, ly, lw, J, 0, 0, slope, (T0 - slope * S1) / S0);
 	return WAV_OK;
 }

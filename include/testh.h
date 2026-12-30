@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define TESTH_API_VERSION 1
+#define TESTH_API_VERSION 2
 
 typedef enum {
 	TH_OK = 0,
@@ -98,7 +98,37 @@ typedef struct {
 typedef struct {
 	double h;                  /* the estimate; NaN when status is not TH_OK */
 	double se;                 /* standard error, NaN where not yet available */
+	double r2;                 /* R^2 of the fitted line, NaN for the estimators
+	                            * that fit none (see th_loglog) */
 } th_result;
+
+/*
+ * The line behind an estimate that is read off a slope: the points on
+ * logarithmic scales, ready to plot, and the fit y = intercept + slope x.
+ *
+ *   estimator    x                         y                       H
+ *   rs           ln block size             ln mean R/S             slope
+ *   vt           ln block size             ln variance             1 + slope/2
+ *   amt          ln block size             ln absolute moment q    1 + slope/q
+ *   higuchi      ln lag                    ln curve length         2 + slope
+ *   dfa          ln window size            ln F                    slope
+ *   periodogram  ln frequency (rad) - ln 2 ln periodogram          (1 - slope)/2
+ *   gph          -2 ln(2 sin(freq/2))      ln periodogram          slope + 1/2
+ *   wavelet      octave j = log2 scale     log2 energy, corrected  (slope + 1)/2
+ *
+ * The other estimators (ebp, heaf, whittle, local-whittle, mle) fit no line.
+ */
+typedef struct {
+	size_t n;                  /* number of points, 0 if no line was fitted */
+	double *x;
+	double *y;
+	double *weight;            /* regression weights; 0 marks a point that was
+	                            * computed but lies outside the fitted range */
+	double slope;
+	double intercept;
+	double r2;                 /* 1 - SS_res / SS_tot over the fitted points
+	                            * (weighted); NaN if y is constant */
+} th_loglog;
 
 /* Defaults: 1000 sources, 16 levels, phi = theta = 0 (pure fractional
  * noise), MSC with q = 16 and the whole past. */
@@ -115,6 +145,16 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
  * estimators that need the other form convert internally. opts may be NULL. */
 th_status th_estimate (th_estimator e, const double *x, size_t n,
 	th_signal sig, const th_est_options *opts, th_result *res);
+
+/* As th_estimate, and also return the points and the line in *ll. Whatever ll
+ * held is overwritten, so free it before using it again. The call allocates
+ * the arrays; release them with th_loglog_free. For the estimators that fit no
+ * line, and on error, ll is empty: n = 0 and NULL arrays. ll may be NULL. */
+th_status th_estimate_loglog (th_estimator e, const double *x, size_t n,
+	th_signal sig, const th_est_options *opts, th_result *res, th_loglog *ll);
+
+/* Free the arrays and leave *ll empty. */
+void th_loglog_free (th_loglog *ll);
 
 /* Short names, e.g. "davies-harte" or "dfa"; NULL for an unknown value. */
 const char *th_generator_name (th_generator g);

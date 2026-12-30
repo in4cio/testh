@@ -81,6 +81,51 @@ int main (void)
 		CHECK ((e >= TH_EST_WHITTLE) == !isnan (r.se));
 	}
 
+	/* the log-log points reproduce the fit, H and R^2 */
+	for (e=TH_EST_RS; e<=TH_EST_MLE; e++) {
+		th_loglog ll;
+		th_result plain;
+		int line = e != TH_EST_EBP && e != TH_EST_HEAF && e != TH_EST_WHITTLE &&
+			e != TH_EST_LOCAL_WHITTLE && e != TH_EST_MLE;
+		size_t n = e == TH_EST_EBP ? (1 << 16) : e == TH_EST_MLE ? 1024 : N;
+		CHECK (th_estimate ((th_estimator) e, x, n, TH_FGN, NULL, &plain) == TH_OK);
+		CHECK (th_estimate_loglog ((th_estimator) e, x, n, TH_FGN, NULL, &r, &ll) == TH_OK);
+		CHECK (r.h == plain.h);
+		CHECK (line == !isnan (plain.r2));
+		CHECK (line == (ll.n > 0) && line == (ll.x != NULL));
+		if (line) {
+			double w = 0, mx = 0, my = 0, sxx = 0, sxy = 0, syy = 0;
+			CHECK (r.r2 == plain.r2 && r.r2 == ll.r2);
+			for (i=0; i<ll.n; i++) {
+				CHECK (isfinite (ll.x[i]) && isfinite (ll.y[i]) && ll.weight[i] >= 0);
+				w += ll.weight[i];
+				mx += ll.weight[i] * ll.x[i];
+				my += ll.weight[i] * ll.y[i];
+			}
+			mx /= w; my /= w;
+			for (i=0; i<ll.n; i++) {
+				sxx += ll.weight[i] * (ll.x[i] - mx) * (ll.x[i] - mx);
+				sxy += ll.weight[i] * (ll.x[i] - mx) * (ll.y[i] - my);
+				syy += ll.weight[i] * (ll.y[i] - my) * (ll.y[i] - my);
+			}
+			CHECK_NEAR (ll.slope, sxy / sxx, 1e-8);
+			CHECK_NEAR (ll.intercept, my - sxy / sxx * mx, 1e-8);
+			CHECK_NEAR (ll.r2, sxy * sxy / (sxx * syy), 1e-8);
+			double b = ll.slope, h =
+				e == TH_EST_VT ? 1 + b / 2 : e == TH_EST_AMT ? 1 + b :
+				e == TH_EST_HIGUCHI ? 2 + b : e == TH_EST_PERIODOGRAM ? (1 - b) / 2 :
+				e == TH_EST_GPH ? b + 0.5 : e == TH_EST_WAVELET ? (b + 1) / 2 : b;
+			CHECK_NEAR (r.h, h, 1e-12);
+		}
+		th_loglog_free (&ll);
+		CHECK (ll.n == 0 && ll.x == NULL);
+		th_loglog_free (&ll);
+		/* on error the points are empty */
+		CHECK (th_estimate_loglog ((th_estimator) e, x, 10, TH_FGN, NULL, &r, &ll) == TH_ESHORT);
+		CHECK (ll.n == 0 && ll.x == NULL && isnan (r.r2));
+	}
+	th_loglog_free (NULL);
+
 	/* the periodogram uses the first power-of-two block */
 	CHECK (th_estimate (TH_EST_PERIODOGRAM, x, 5000, TH_FGN, NULL, &r) == TH_OK);
 	double h5000 = r.h;

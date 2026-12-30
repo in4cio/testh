@@ -8,6 +8,7 @@
 #include <nanobind/stl/vector.h>
 #include <nanobind/stl/pair.h>
 
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -55,9 +56,16 @@ static Array1D generate (int g, double h, size_t n, int sig, uint64_t seed,
 	return Array1D (out, {n}, owner);
 }
 
-static std::pair<double, double> estimate (int e, InArray x, int sig,
+static Array1D own (double *p, size_t n)
+{
+	nb::capsule owner (p, [] (void *q) noexcept { free (q); });
+	return Array1D (p, {n}, owner);
+}
+
+// (h, se, r2, None or (x, y, weight, slope, intercept, r2))
+static nb::tuple estimate (int e, InArray x, int sig,
 	int scale_min, int scale_max, int moment, int ebp_levels,
-	double bandwidth, int wavelet_moments)
+	double bandwidth, int wavelet_moments, bool loglog)
 {
 	th_est_options o = th_est_default_options ();
 	o.scale_min_log2 = scale_min;
@@ -67,9 +75,14 @@ static std::pair<double, double> estimate (int e, InArray x, int sig,
 	o.bandwidth_exponent = bandwidth;
 	o.wavelet_moments = wavelet_moments;
 	th_result r;
-	check (th_estimate ((th_estimator) e, x.data (), x.shape (0),
-		(th_signal) sig, &o, &r));
-	return {r.h, r.se};
+	th_loglog ll;
+	check (th_estimate_loglog ((th_estimator) e, x.data (), x.shape (0),
+		(th_signal) sig, &o, &r, loglog ? &ll : nullptr));
+	if (!loglog || ll.n == 0)
+		return nb::make_tuple (r.h, r.se, r.r2, nb::none ());
+	// the arrays pass to NumPy, which frees them
+	return nb::make_tuple (r.h, r.se, r.r2, nb::make_tuple (own (ll.x, ll.n),
+		own (ll.y, ll.n), own (ll.weight, ll.n), ll.slope, ll.intercept, ll.r2));
 }
 
 static std::vector<std::pair<std::string, int>> generator_ids ()
