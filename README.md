@@ -63,6 +63,39 @@ Methods available through `testh.h`:
 
 Estimators marked SE also fill `th_result.se`.
 
+## Streaming
+
+Four generators, `TH_GEN_MSC`, `TH_GEN_FBM_SGA`, `TH_GEN_3SPG` and
+`TH_GEN_GAUSSIAN`, can hand out a series a few values at a time, without fixing
+its length:
+
+```c
+th_stream *s;
+double v[256];
+if (th_stream_open (&s, TH_GEN_MSC, 0.8, TH_FGN, 42, NULL) == TH_OK) {
+  while (more_needed)
+    th_stream_next (s, v, 256);   /* the next 256 values; 1 also works */
+  th_stream_close (s);
+}
+```
+
+A stream gives the same values as `th_generate` with the same seed and options,
+however it is split into calls. Each stream has its own random numbers, so
+several can be open at once, also in different threads.
+
+With `NULL` options a stream uses `th_stream_default_options ()`, which remembers
+more than the defaults of `th_generate` in one case and less in the other:
+
+- `TH_GEN_FBM_SGA` and `TH_GEN_3SPG` use 32 levels, the most they accept, instead
+  of 16. fBm-SGA starts afresh, independent of the past, every 2^levels values:
+  about 4.3 billion instead of 65,536.
+- `TH_GEN_MSC` looks back over the last 2^20 values instead of the whole past. It
+  keeps them in memory (8 MB), and correlation fades gradually beyond them. Set
+  `msc_window_log2` for another window; 0, the whole past, is refused.
+
+The other generators need the length in advance, or their cost per value grows
+with it, and return `TH_EINVAL`.
+
 ## Log-log points and R²
 
 Eight estimators read H off the slope of a line on logarithmic scales: `rs`,
@@ -143,9 +176,18 @@ plt.plot(f.x, f.intercept + f.slope * f.x)
 plt.title(f"DFA: H = {r.h:.3f}, R² = {r.r2:.3f}")
 ```
 
+`testh.Stream (method, h, seed=..., ...)` is the streaming version: `read (n)`
+returns the next `n` values, and `next (s)` or a `for` loop gives them one at a time:
+
+```python
+s = testh.Stream("msc", h=0.8, seed=42)
+first = s.read(1000)
+value = next(s)
+```
+
 Invalid arguments raise `ValueError`. `mle` costs O(n^2) per likelihood
-evaluation (about 0.4 s at n = 4096, minutes at n = 65536). The C core keeps global state, so calls
-must not run concurrently from several threads.
+evaluation (about 0.4 s at n = 4096, minutes at n = 65536). Except for streams, the C core keeps global
+state, so calls must not run concurrently from several threads.
 
 # Minimal Working Example
 

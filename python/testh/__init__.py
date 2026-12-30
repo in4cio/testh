@@ -20,7 +20,8 @@ import numpy as np
 
 from . import _core
 
-__all__ = ["generate", "estimate", "generators", "estimators", "Estimate", "LogLog"]
+__all__ = ["generate", "Stream", "estimate", "generators", "stream_generators",
+           "estimators", "Estimate", "LogLog"]
 __version__ = "0.9.0"
 
 _GENERATORS = dict(_core.generator_ids())
@@ -67,6 +68,11 @@ def generators() -> list[str]:
     return list(_GENERATORS)
 
 
+def stream_generators() -> list[str]:
+    """Names accepted by :class:`Stream`."""
+    return _core.stream_names()
+
+
 def estimators() -> list[str]:
     """Names accepted by :func:`estimate`."""
     return list(_ESTIMATORS)
@@ -83,6 +89,14 @@ def _lookup(table: dict, name: str, kind: str) -> int:
 
 def _signal(signal: str) -> int:
     return _lookup(_SIGNALS, signal, "signal")
+
+
+def _seed(seed: Optional[int]) -> int:
+    if seed is None:
+        return secrets.randbits(64)
+    if not 0 <= seed < 2**64:
+        raise ValueError("seed must be in [0, 2**64)")
+    return int(seed)
 
 
 def generate(
@@ -117,10 +131,7 @@ def generate(
     msc_window_log2 : ``msc`` block summaries cover the last 2**w values;
         0 (the default) covers the whole past.
     """
-    if seed is None:
-        seed = secrets.randbits(64)
-    if not 0 <= seed < 2**64:
-        raise ValueError("seed must be in [0, 2**64)")
+    seed = _seed(seed)
     if n < 1:
         raise ValueError("n must be positive")
     return _core.generate(
@@ -129,6 +140,62 @@ def generate(
         int(renewal_sources), int(levels), float(phi), float(theta),
         int(msc_lags), int(msc_window_log2),
     )
+
+
+class Stream:
+    """An endless self-similar series, read a few values at a time.
+
+    >>> import testh
+    >>> s = testh.Stream("msc", h=0.8, seed=1)
+    >>> s.read(1000).shape          # the next 1000 values, as an array
+    (1000,)
+    >>> value = next(s)             # the value after those
+
+    A stream gives the same values as :func:`generate` with the same seed and
+    options, however it is read. It has its own random numbers, so other
+    streams and calls do not affect it. Iterating never ends.
+
+    Parameters
+    ----------
+    method : one of :func:`stream_generators`.
+    h, signal, seed, msc_lags : as in :func:`generate`.
+    levels : levels of ``fbm-sga`` (a power of two) and ``3spg``, at most 32.
+        ``fbm-sga`` starts afresh, independent of the past, every 2**levels
+        values. The default is 32; :func:`generate` uses 16.
+    msc_window_log2 : ``msc`` looks back over the last 2**w values, which it
+        keeps in memory (8 MB for the default, 20), and loses correlation
+        gradually beyond them. It cannot be 0, the whole past.
+    """
+
+    def __init__(
+        self,
+        method: str,
+        h: float,
+        *,
+        signal: str = "fgn",
+        seed: Optional[int] = None,
+        levels: int = _core.DEFAULT_STREAM_LEVELS,
+        msc_lags: int = _core.DEFAULT_MSC_LAGS,
+        msc_window_log2: int = _core.DEFAULT_STREAM_MSC_WINDOW_LOG2,
+    ) -> None:
+        names = {k: v for k, v in _GENERATORS.items() if k in stream_generators()}
+        self._stream = _core.Stream(
+            _lookup(names, method, "stream generator"), float(h),
+            _signal(signal), _seed(seed), int(levels), int(msc_lags),
+            int(msc_window_log2),
+        )
+
+    def read(self, n: int) -> np.ndarray:
+        """The next ``n`` values."""
+        if n < 0:
+            raise ValueError("n must not be negative")
+        return self._stream.read(int(n))
+
+    def __iter__(self) -> "Stream":
+        return self
+
+    def __next__(self) -> float:
+        return self._stream.next()
 
 
 def estimate(

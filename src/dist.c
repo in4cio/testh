@@ -1,4 +1,5 @@
 
+#include "normal.h"
 #include "stat.h"
 #include "dist.h"
 #include "rng.h"
@@ -152,46 +153,55 @@ double dist_UnifInv (
 		+ a;
 }
 
+double normal_BoxMuller (normal_Cache *c, uint64_t s[4])
+{
+	c->on = !c->on;
+	if (c->on) {
+		c->u1 = rng_UniformFrom (s);
+		c->u2 = rng_UniformFrom (s);
+	}
+	return c->on
+		? sqrt (-2.0 * log (c->u1)) * sin (2.0 * PI * c->u2)
+		: sqrt (-2.0 * log (c->u1)) * cos (2.0 * PI * c->u2);
+}
+
+double normal_Polar (normal_Cache *c, uint64_t s[4])
+{
+	c->on = !c->on;
+	if (c->on) {
+		do {
+			c->u1 = 2 * rng_UniformFrom (s) - 1;
+			c->u2 = 2 * rng_UniformFrom (s) - 1;
+			c->w = c->u1 * c->u1 + c->u2 * c->u2;
+		} while (c->w >= 1.0 || c->w == 0.0);
+	}
+	return c->on
+		? c->u1 * sqrt (-2 * log (c->w) / c->w)
+		: c->u2 * sqrt (-2 * log (c->w) / c->w);
+}
+
 double dist_GaussBoxMuller ()
 {
-	static int f = OFF;
-	static double u1, u2;
+	static normal_Cache c;
 	static unsigned long gen = 0;
+	uint64_t *s = rng_GlobalState ();
 	if (gen != rng_SeedGeneration ()) {
 		gen = rng_SeedGeneration ();
-		f = OFF;
+		c.on = 0;
 	}
-	f = f == ON ? OFF : ON;
-	if (f == ON) {
-		u1 = rng_Uniform ();
-		u2 = rng_Uniform ();
-	}
-	return f == ON
-		? sqrt (-2.0 * log (u1)) * sin (2.0 * PI * u2)
-		: sqrt (-2.0 * log (u1)) * cos (2.0 * PI * u2);
+	return normal_BoxMuller (&c, s);
 }
+
 double dist_GaussPolar ()
 {
-	static int f = OFF;
-	static double u1, u2;
-	static double w = DBL_MAX;
+	static normal_Cache c;
 	static unsigned long gen = 0;
+	uint64_t *s = rng_GlobalState ();
 	if (gen != rng_SeedGeneration ()) {
 		gen = rng_SeedGeneration ();
-		f = OFF;
+		c.on = 0;
 	}
-	f = f == ON ? OFF : ON;
-	if (f == ON) {
-		w = DBL_MAX;
-		while (w >= 1.0 || w == 0.0) {
-			u1 = 2 * rng_Uniform () - 1;
-			u2 = 2 * rng_Uniform () - 1;
-			w = u1*u1 + u2*u2;
-		}
-	}
-	return f == ON
-		? u1 * sqrt (-2 * log (w) / w)
-		: u2 * sqrt (-2 * log (w) / w);
+	return normal_Polar (&c, s);
 }
 
 double dist_ParetoInv (

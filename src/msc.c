@@ -17,18 +17,16 @@
  * recomputed only when the offsets change: during the first q steps and
  * when t reaches 2^j q, so about q + log2(n / q) times in all. The cost is
  * O(n (q + J)) plus O((q + J)^4) for the solves. Sums over intervals come
- * from a running prefix sum. The output is Gaussian, has unit variance and
+ * from a running prefix sum, kept in a ring buffer as far back as the oldest
+ * summary reaches, so a window bounds the memory whatever the length. The output is Gaussian, has unit variance and
  * reproduces the fGn covariance between X_t and every summary exactly.
  */
 #include "msc.h"
 
 #include <math.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "dist.h"
-
-#define MSC_MAXF 96
 
 static double msc_V (double x, double h2)
 {
@@ -76,78 +74,126 @@ static int msc_Solve (double *G, double *g, int k)
 	return 0;
 }
 
-int msc_Generate (double h, size_t n, int q, size_t window, double *out)
+int msc_Init (msc_State *m, double h, size_t n, int q, size_t window)
 {
-	const double h2 = 2.0 * h;
-	double *S = malloc ((n + 1) * sizeof (double));
-	double G[MSC_MAXF * MSC_MAXF], g[MSC_MAXF], w[MSC_MAXF], scale[MSC_MAXF];
-	size_t lo[MSC_MAXF], hi[MSC_MAXF], plo[MSC_MAXF], phi[MSC_MAXF];
-	int k = 0, pk = -1, ku = 0, i, j;
-	double sd = 1.0;
-	size_t t;
-
-	if (S == NULL)
-		return MSC_NOMEM;
+	size_t b, reach;
 	if (q < 1)
 		q = 1;
 	if (window == 0)
 		window = n;
-	S[0] = 0.0;
+	/* the oldest value any summary reaches back to */
+	reach = (size_t) q;
+	for (b=(size_t) q; b<window && b<=n/2; b*=2)
+		reach = 2 * b;
+	m->cap = (reach < n ? reach : n) + 1;
+	m->S = malloc (m->cap * sizeof (double));
+	if (m->S == NULL)
+		return MSC_NOMEM;
+	m->S[0] = 0.0;
+	m->h2 = 2.0 * h;
+	m->q = (size_t) q;
+	m->window = window;
+	m->t = m->change = 0;
+	m->pos = 0;
+	m->used = 0;
+	m->sd = 1.0;
+	return MSC_OK;
+}
 
-	for (t=0; t<n; t++) {
-		/* interval offsets [t - lo, t - hi) of the summaries */
-		size_t b;
-		k = 0;
-		for (b=1; b<=(size_t) q && b<=t; b++, k++) {
-			lo[k] = b;
-			hi[k] = b - 1;
-		}
-		for (b=(size_t) q; 2 * b<=t && b<window && k<MSC_MAXF; b*=2, k++) {
-			lo[k] = 2 * b;
-			hi[k] = b;
-		}
+void msc_Release (msc_State *m)
+{
+	free (m->S);
+	m->S = NULL;
+}
 
-		/* recompute the weights only when the offsets change */
-		if (k != pk || memcmp (lo, plo, k * sizeof (size_t)) != 0 ||
-			memcmp (hi, phi, k * sizeof (size_t)) != 0) {
-			int kk = k;
-			for (;;) {
-				for (i=0; i<kk; i++)
-					scale[i] = sqrt (msc_Cov (-(double) lo[i], -(double) hi[i],
-						-(double) lo[i], -(double) hi[i], h2));
-				for (i=0; i<kk; i++) {
-					for (j=0; j<=i; j++) {
-						double c = msc_Cov (-(double) lo[i], -(double) hi[i],
-							-(double) lo[j], -(double) hi[j], h2)
-							/ (scale[i] * scale[j]);
-						G[i * kk + j] = G[j * kk + i] = c;
-					}
-					g[i] = msc_Cov (-(double) lo[i], -(double) hi[i], 0.0, 1.0, h2)
-						/ scale[i];
-					w[i] = g[i];
-				}
-				if (msc_Solve (G, w, kk) == 0 || kk == 0)
-					break;
-				kk--;   /* drop the oldest summary if the system is singular */
-			}
-			double v = 1.0;
-			for (i=0; i<kk; i++) {
-				v -= g[i] * w[i];
-				w[i] /= scale[i];
-			}
-			sd = v > 0.0 ? sqrt (v) : 0.0;
-			ku = kk;
-			pk = k;
-			memcpy (plo, lo, k * sizeof (size_t));
-			memcpy (phi, hi, k * sizeof (size_t));
-		}
+/* Summaries available at time m->t, their weights, and the next time at
+ * which the set changes. */
+static void msc_Weights (msc_State *m)
+{
+	double G[MSC_MAXF * MSC_MAXF], g[MSC_MAXF], scale[MSC_MAXF];
+	const double h2 = m->h2;
+	double *w = m->w;
+	size_t *lo = m->lo, *hi = m->hi;
+	uint64_t b;
+	int k = 0, i, j;
 
-		double m = 0.0;
-		for (i=0; i<ku; i++)
-			m += w[i] * (S[t - hi[i]] - S[t - lo[i]]);
-		out[t] = m + sd * dist_GaussPolar ();
-		S[t + 1] = S[t] + out[t];
+	/* interval offsets [t - lo, t - hi) of the summaries */
+	for (b=1; b<=m->q && b<=m->t; b++, k++) {
+		lo[k] = b;
+		hi[k] = b - 1;
 	}
-	free (S);
+	for (b=m->q; 2 * b<=m->t && b<m->window && k<MSC_MAXF; b*=2, k++) {
+		lo[k] = 2 * b;
+		hi[k] = b;
+	}
+	m->change = m->t < m->q ? m->t + 1 :
+		b < m->window && k < MSC_MAXF ? 2 * b : UINT64_MAX;
+
+	for (;;) {
+		for (i=0; i<k; i++)
+			scale[i] = sqrt (msc_Cov (-(double) lo[i], -(double) hi[i],
+				-(double) lo[i], -(double) hi[i], h2));
+		for (i=0; i<k; i++) {
+			for (j=0; j<=i; j++) {
+				double c = msc_Cov (-(double) lo[i], -(double) hi[i],
+					-(double) lo[j], -(double) hi[j], h2)
+					/ (scale[i] * scale[j]);
+				G[i * k + j] = G[j * k + i] = c;
+			}
+			g[i] = msc_Cov (-(double) lo[i], -(double) hi[i], 0.0, 1.0, h2)
+				/ scale[i];
+			w[i] = g[i];
+		}
+		if (msc_Solve (G, w, k) == 0 || k == 0)
+			break;
+		k--;   /* drop the oldest summary if the system is singular */
+	}
+	double v = 1.0;
+	for (i=0; i<k; i++) {
+		v -= g[i] * w[i];
+		w[i] /= scale[i];
+	}
+	m->sd = v > 0.0 ? sqrt (v) : 0.0;
+	m->used = k;
+}
+
+void msc_Fill (msc_State *m, seq_Normal normal, void *ctx, double *out, size_t n)
+{
+	double *S = m->S;
+	size_t j;
+	int i;
+
+	for (j=0; j<n; j++) {
+		if (m->t == m->change)
+			msc_Weights (m);
+		/* S[pos] is the sum of all values before t */
+		const size_t pos = m->pos, cap = m->cap;
+		double mean = 0.0;
+		for (i=0; i<m->used; i++) {
+			size_t a = m->hi[i], b = m->lo[i];
+			a = pos >= a ? pos - a : pos + cap - a;
+			b = pos >= b ? pos - b : pos + cap - b;
+			mean += m->w[i] * (S[a] - S[b]);
+		}
+		out[j] = mean + m->sd * normal (ctx);
+		m->pos = pos + 1 < cap ? pos + 1 : 0;
+		S[m->pos] = S[pos] + out[j];
+		m->t++;
+	}
+}
+
+static double msc_GlobalNormal (void *ctx)
+{
+	(void) ctx;
+	return dist_GaussPolar ();
+}
+
+int msc_Generate (double h, size_t n, int q, size_t window, double *out)
+{
+	msc_State m;
+	if (msc_Init (&m, h, n, q, window) != MSC_OK)
+		return MSC_NOMEM;
+	msc_Fill (&m, msc_GlobalNormal, NULL, out, n);
+	msc_Release (&m);
 	return MSC_OK;
 }

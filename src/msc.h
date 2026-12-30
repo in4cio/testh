@@ -3,7 +3,10 @@
 #ifndef TESTH_MSC_H
 #define TESTH_MSC_H
 
+#include "seq.h"
+
 #include <stddef.h>
+#include <stdint.h>
 
 #define MSC_OK     0
 #define MSC_NOMEM  1
@@ -17,5 +20,26 @@
  * whole past. Standard normals come from dist_GaussPolar (rng_Seed).
  */
 int msc_Generate (double h, size_t n, int q, size_t window, double *out);
+
+/* most summaries: q <= 64 single values and up to 32 blocks */
+#define MSC_MAXF 96
+
+/* The same generator as a resumable state: msc_Init for a series of at most n
+ * values, then any number of msc_Fill calls, then msc_Release. */
+typedef struct {
+	double h2, sd;
+	size_t q, window;
+	uint64_t t;                /* index of the next value */
+	uint64_t change;           /* time at which the summaries change next */
+	int used;                  /* summaries in use */
+	double w[MSC_MAXF];
+	size_t lo[MSC_MAXF], hi[MSC_MAXF];
+	double *S;                 /* ring buffer of cap partial sums */
+	size_t cap, pos;
+} msc_State;
+
+int msc_Init (msc_State *m, double h, size_t n, int q, size_t window);
+void msc_Fill (msc_State *m, seq_Normal normal, void *ctx, double *out, size_t n);
+void msc_Release (msc_State *m);
 
 #endif
