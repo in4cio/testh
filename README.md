@@ -100,10 +100,12 @@ more than the defaults of `th_generate` in one case and less in the other:
   interest. Set `msc_window_log2` for another window; 0, the whole past, is refused.
 
 `TH_GEN_MSC` is approximate. Its variance and autocorrelation are close to those of
-fGn, but small errors add up in long sums: the variance of the sum of 4096 values
-is 1.50 times that of fGn at H = 0.1 and 0.90 times at H = 0.8. The ratio changes
-little with the length of the sum, so the estimates of H are only slightly affected. The
-[user manual](userManual.pdf) has a table of these errors.
+fGn, but sums that begin at the first value are less accurate: the variance of the
+sum of the first 1024 values is 1.56 times that of fGn at H = 0.1 and 0.90 times at
+H = 0.8. For later blocks of 1024 values the ratio is within 2% of 1 for H = 0.6 to
+0.8 and within 9% at H = 0.1. If the cumulative sum from the start matters, as in a
+path, discard an initial part of the series. The [user manual](userManual.pdf) has a
+table of these errors.
 
 The other generators need the length in advance, or their cost per value grows
 with it, and return `TH_EINVAL`.

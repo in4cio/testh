@@ -43,8 +43,34 @@ estimates should not depend on m. Davies-Harte is the control.
   H = 0.1, m = 16, back to 0.000 at m = 64), the scale of the blocks the
   generator conditions on. Wavelet within 0.021 (largest at H = 0.1, m = 8);
   local-whittle follows the control except at H <= 0.2 (down to -0.050 at
-  H = 0.1). Largest whittle bias over all cells: 0.017, against 0.005 for
-  the control, 0.083 for fbm-sga and 0.108 for 3spg.
+  H = 0.1). Largest whittle bias over all cells up to m = 64: 0.017, against
+  0.005 for the control, 0.083 for fbm-sga and 0.108 for 3spg. Larger blocks
+  are covered in the next section.
+
+## Larger block sizes
+
+`aggregation-long.csv` extends the study to m = 64, 128, 256, 512 and 1024, on
+100 series of 1,048,576 values with the same generators, values of H and
+estimators, so that at least 1024 values remain after the aggregation. It is
+the output of
+
+    tools/run_aggregation_long.sh build/testh_aggregation > docs/aggregation/aggregation-long.csv
+
+`testh_aggregation` sets the levels of fbm-sga and 3spg so that their tree
+covers the series; for 65,536 values this is the default.
+
+- **msc**: whittle reads low at small H and large m, down to -0.026 at H = 0.1
+  and m = 1024, which is the largest whittle bias of msc over both files
+  (0.004 for the control in this one). It is at most -0.011 at H = 0.2 and
+  within 0.004 for H >= 0.3 (within 0.007 over both files). The wavelet
+  estimator behaves in the same way (-0.034 at H = 0.1). local-whittle reads
+  down to -0.075 at H = 0.1, where up to 62 of the 100 fits fail.
+- **fbm-sga** and **3spg**: the whittle bias remains at large m (-0.083 at
+  H = 0.9 and +0.106 at H = 0.1, respectively).
+- **arfima** and **renewal** continue to approach H as m grows. renewal still
+  reads high under whittle at H = 0.6 (+0.104 at m = 64).
+- **davies-harte** and **paxson**: whittle within 0.004 and wavelet within
+  0.003 of H at every m.
 
 ## Sequential generators on a finer grid
 
