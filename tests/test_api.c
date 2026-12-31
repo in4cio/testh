@@ -204,6 +204,22 @@ int main (void)
 	CHECK (th_generate (TH_GEN_DAVIES_HARTE, 0.3, 4096, TH_FGN, 3, NULL, x) == TH_OK);
 	CHECK (th_estimate (TH_EST_EBP, x, 4096, TH_FGN, NULL, &r) == TH_EFAILED);
 
+	/* a constant series ends no program, and has no EBP estimate */
+	{
+		static double same[512];
+		int e;
+		size_t i;
+		for (i=0; i<512; i++)
+			same[i] = 3.0;
+		for (e=TH_EST_RS; e<=TH_EST_MLE; e++) {
+			th_status st = th_estimate ((th_estimator) e, same, 512, TH_FGN, NULL, &r);
+			CHECK (st == TH_OK || st == TH_EFAILED);
+			CHECK (st == TH_OK || isnan (r.h));
+			CHECK (st != TH_OK || isfinite (r.h));
+		}
+		CHECK (th_estimate (TH_EST_EBP, same, 512, TH_FGN, NULL, &r) == TH_EFAILED);
+	}
+
 	eo = th_est_default_options ();
 	eo.bandwidth_exponent = 1.0;
 	CHECK (th_estimate (TH_EST_LOCAL_WHITTLE, x, N, TH_FGN, &eo, &r) == TH_EINVAL);

@@ -1,4 +1,13 @@
-
+/*
+ * The process interface. A proc_Process holds a series (points, and optionally
+ * their times) and, once proc_CreateScales has run, the series aggregated at
+ * each scale of a proc_ScalesConfig. Everything is copied, so the caller keeps
+ * its own arrays; the configuration is not copied, and must outlive the scales.
+ *
+ * Invalid arguments end the program (io_PrintErr). When memory runs out, the
+ * functions that return a pointer return NULL, and the others leave the process
+ * as it was.
+ */
 #include "proc.h"
 #include "io.h"
 #include "util.h"
@@ -12,6 +21,8 @@
 
 static char* proc_TypeOfScale (tos typeOfScale);
 
+/* A process named n ("N/A" if NULL) with the s points p and their times t, or
+ * without times if t is NULL. */
 proc_Process* proc_CreateProcess (
 	const char 	*n,
 	double 		*p,
@@ -24,22 +35,25 @@ proc_Process* proc_CreateProcess (
 		io_PrintErr (ERR, "invalid parameters in"
 			" proc_CreateProcess");
 
+	const char *label = n != NULL ? n : "N/A";
+	size_t len = strlen (label) + 1;
 	proc_Process *pr = (proc_Process*) util_MemMalloc (sizeof (proc_Process));
+	if (pr == NULL)
+		return NULL;
 	pr->points = proc_CreatePoints (p, t, s, 1, sig);
 	pr->scales = NULL;
 	pr->scales_on = OFF;
-	if (n != NULL) {
-		int st = strlen (n) + 1;
-		pr->name = (char*) util_MemMalloc (st * sizeof (char));
-		memset (pr->name, '\0', st);
-		memcpy (pr->name, n, st);
-	} else {
-		pr->name = (char*) util_MemMalloc (4 * sizeof (char));
-		memcpy (pr->name, "N/A", 4);
+	pr->name = (char*) util_MemMalloc (len);
+	if (pr->points == NULL || pr->name == NULL) {
+		proc_DeleteProcess (pr);
+		return NULL;
 	}
+	memcpy (pr->name, label, len);
 	return pr;
 }
 
+/* A copy of the s points p, and of their times t unless t is NULL. m is the scale
+ * they are at: 1 for the series itself. */
 proc_Points* proc_CreatePoints (
 	double 	*p,
 	double 	*t,
@@ -53,24 +67,33 @@ proc_Points* proc_CreatePoints (
 
 	int i;
 	proc_Points *pt = (proc_Points*) util_MemMalloc (sizeof (proc_Points));
+	if (pt == NULL)
+		return NULL;
 	pt->size = s;
 	pt->scale = m;
 	pt->typeOfSignal = sig;
 	pt->points = (double*) util_MemMalloc (s * sizeof (double));
-	
+	pt->times = NULL;
+	if (t != NULL)
+		pt->times = (double*) util_MemMalloc (s * sizeof (double));
+	if (pt->points == NULL || (t != NULL && pt->times == NULL)) {
+		proc_DeletePoints (pt);
+		util_MemFree (pt);
+		return NULL;
+	}
+
 	for (i=0; i<s; i++)
 		pt->points[i] = p[i];
-	
-	if (t != NULL) {
-		pt->times = (double*) util_MemMalloc (s * sizeof (double));
+	if (t != NULL)
 		for (i=0; i<s; i++)
 			pt->times[i] = t[i];
-	} else
-		pt->times = NULL;
 	return pt;
 }
 
-// ... --> for manual scaling
+
+/* The scales to aggregate at: min, min + mov, ... up to max for TestH_INC, and
+ * mov^min, mov^(min+1), ..., mov^max for TestH_POW. TestH_RAND is not
+ * implemented: all its scales equal min. The variable arguments are not used. */
 proc_ScalesConfig* proc_CreateScalesConfig (
 	tos scl,
 	int min,
@@ -91,6 +114,8 @@ proc_ScalesConfig* proc_CreateScalesConfig (
 	long long int s;
 	proc_ScalesConfig *conf = (proc_ScalesConfig*) util_MemMalloc (
 		sizeof (proc_ScalesConfig));
+	if (conf == NULL)
+		return NULL;
 
 	conf->min = min;
 	conf->max = max;
@@ -98,12 +123,15 @@ proc_ScalesConfig* proc_CreateScalesConfig (
 	conf->typeOfScale = scl;
 	if (scl == TestH_INC)
 		conf->no = (max - min) / mov + 1;
-	// else if (scl == TestH_RAND)
-	else // if (scl == TestH_POW) 
+	else
 		conf->no = max - min + 1;
+	conf->scales = (int*) util_MemCalloc (conf->no, sizeof (int));
+	if (conf->scales == NULL) {
+		util_MemFree (conf);
+		return NULL;
+	}
 
 	io_PrintSep ();        
-	// proc_PrintHeaderScales (conf);
 	if (TestHVerbosity > TestH_LOW && TestHPrintPlain == OFF) {
 		fprintf (stdout, " - %d scales, min: %d, max: %d",
 			conf->no, min, max);
@@ -118,22 +146,19 @@ proc_ScalesConfig* proc_CreateScalesConfig (
 		fprintf (stdout, "\n [");
 	}
 
-	conf->scales = (int*) util_MemCalloc (conf->no, sizeof (int));
-	for (i=0, s=min; i<conf->no; i++) {
+	for (i=0, s=min; i < (int) conf->no; i++) {
 		if (scl == TestH_POW)
 			s = pow (mov, min + i);
 
 		conf->scales[i] = s;
 		if (TestHVerbosity > TestH_LOW && TestHPrintPlain == OFF) {
 			fprintf (stdout, " %lld", s);
-			if (i != conf->no - 1)
+			if (i != (int) conf->no - 1)
 				fprintf (stdout, ",");
 		}
 
 		if (scl == TestH_INC)
 			s += mov;
-		// else if (scl == TestH_RAND)
-		// else if (scl == TestH_MAN)
 	}
 	if (TestHVerbosity > TestH_LOW && TestHPrintPlain == OFF)
 		fprintf (stdout, "]\n");
@@ -144,53 +169,73 @@ proc_ScalesConfig* proc_CreateScalesConfig (
 	return conf;
 }
 
-void proc_CreateScalesTimeAux (
+/*
+ * Attaches conf->no empty scales to pr. Returns NULL when memory runs out;
+ * whatever was attached by then is removed by proc_DeleteScales.
+ */
+static proc_Scales* proc_AllocScales (
 	proc_Process 		*pr,
-	proc_ScalesConfig 	*conf,
-	int 				agg)
+	proc_ScalesConfig 	*conf)
 {
-	int 			i, p, t, tfirst, tlast, tstep;
-	long long int 	size;
-	double 			ts, res;
-	int 			*scales_sam = NULL;
-	double 			*scales_tot = NULL;
-	double 			*scales_pos = NULL;
-	proc_Scales 	*scales = NULL;
-
-	pr->scales = (proc_Scales*) util_MemMalloc (sizeof (proc_Scales));
-	scales = pr->scales;
+	unsigned int i;
+	proc_Scales *scales = (proc_Scales*) util_MemMalloc (sizeof (proc_Scales));
+	if (scales == NULL)
+		return NULL;
 	scales->conf = conf;
 	scales->scales = (proc_Points*) util_MemMalloc (conf->no * 
 		sizeof (proc_Points));
-	
-	scales_sam = (int*)    util_MemCalloc (conf->no, sizeof (int));
-	scales_tot = (double*) util_MemCalloc (conf->no, sizeof (double));
-	scales_pos = (double*) util_MemCalloc (conf->no, sizeof (double));
-
+	if (scales->scales == NULL) {
+		util_MemFree (scales);
+		return NULL;
+	}
 	for (i=0; i<conf->no; i++) {
 		scales->scales[i].size = 0;
 		scales->scales[i].scale = conf->scales[i];
 		scales->scales[i].typeOfSignal = TestH_fGn;
 		scales->scales[i].points = NULL;
 		scales->scales[i].times = NULL;
-
-		scales_pos[i] = floor (pr->points->times[0]);
 	}
+	pr->scales = scales;
+	pr->scales_on = ON;
+	return scales;
+}
+
+/*
+ * Aggregates a process with time stamps: each scale is a window length in
+ * the unit of pr->points->times, and each window with at least one point
+ * gives the sum (agg == ON) or the mean (agg == OFF) of the points in it.
+ * When memory runs out, pr is left without scales.
+ */
+static void proc_CreateScalesTimeAux (
+	proc_Process 		*pr,
+	proc_ScalesConfig 	*conf,
+	int 				agg)
+{
+	int 			i, p, t, tfirst, tlast, tstep;
+	long long int 	size;
+	double 			ts, res = 0.0, *grown;
+	int 			*scales_sam = NULL;
+	double 			*scales_tot = NULL;
+	proc_Scales 	*scales = NULL;
+
+	scales = proc_AllocScales (pr, conf);
+	scales_sam = (int*)    util_MemCalloc (conf->no, sizeof (int));
+	scales_tot = (double*) util_MemCalloc (conf->no, sizeof (double));
+	if (scales == NULL || scales_sam == NULL || scales_tot == NULL)
+		goto failed;
 
 	tfirst = floor (pr->points->times[0]);
 	tlast  = ceil  (pr->points->times[pr->points->size-1]);
-	for (i=0; i<conf->no; i++) {
+	for (i=0; i < (int) conf->no; i++) {
 		tstep = conf->scales[i];
 		p = 0;
 		for (t=tfirst; ; t+=tstep) {
 			if (t > tlast)
 				break;
 			for (;;) {
-				if (p >= pr->points->size)
+				if (p >= (int) pr->points->size)
 					break;
 				ts = pr->points->times[p];
-				/* fprintf (stdout, " %d times[%d] = %lf [%d, %d] += %d\n", 
-					t, p, ts, tfirst, tlast, tstep); */
 				p++;
 				if (ts > t + tstep)
 					break;
@@ -200,14 +245,16 @@ void proc_CreateScalesTimeAux (
 			p--;
 
 			if (scales_sam[i] > 0) {
-				// scales_sam[i] = 1;
 				size = scales->scales[i].size;
 				if (agg == OFF)
 					res = (double) scales_tot[i] / (double) scales_sam[i];
 				else if (agg == ON)
 					res = (double) scales_tot[i];
-				scales->scales[i].points = (double*) util_MemRealloc (
+				grown = (double*) util_MemRealloc (
 					scales->scales[i].points, (size+1) * sizeof (double));
+				if (grown == NULL)
+					goto failed;
+				scales->scales[i].points = grown;
 				scales->scales[i].points[size] = res;
 				scales->scales[i].size++;
 				scales_tot[i] = 0.0;
@@ -215,17 +262,22 @@ void proc_CreateScalesTimeAux (
 			}
 		}
 	}
-	pr->scales_on = ON;
 	long int mem = proc_SizeOfProcess (pr)
-				+ sizeof (scales_sam) * conf->no +
-				+ sizeof (scales_tot) * conf->no +
-				+ sizeof (scales_pos) * conf->no;
+				+ sizeof (scales_sam) * conf->no
+				+ sizeof (scales_tot) * conf->no;
 	util_MemWr (mem);
 	util_MemFree (scales_tot);
 	util_MemFree (scales_sam);
-	util_MemFree (scales_pos);
+	return;
+
+failed:
+	util_MemFree (scales_tot);
+	util_MemFree (scales_sam);
+	proc_DeleteScales (pr);
 }
 
+/* Aggregates a process that has times: the points at a scale m are the means of
+ * the points in consecutive windows of m units of time. */
 void proc_CreateScalesTime (
 	proc_Process 		*pr,
 	proc_ScalesConfig 	*conf)
@@ -253,7 +305,8 @@ void proc_CreateScalesTime (
 	util_TimeWr (&c);
 }
 
-
+/* Aggregates a process: the points at scale m are the means of consecutive
+ * blocks of m points. The last block may be shorter. */
 void proc_CreateScales (
 	proc_Process *pr,
 	proc_ScalesConfig *conf)
@@ -275,39 +328,33 @@ void proc_CreateScales (
 	clock_t c;
 	util_TimeIt (&c);
 
-	int i, p;
+	int i, p, complete = 0;
 	long long int size;
 	double res;
 	int *scales_sam = NULL;
 	double *scales_tot = NULL;
 	proc_Scales *scales = NULL;
 
-	pr->scales = (proc_Scales*) util_MemMalloc (sizeof (proc_Scales));
-	scales = pr->scales;
-	scales->conf = conf;
-	scales->scales = (proc_Points*) util_MemMalloc (conf->no * 
-		sizeof (proc_Points));
-	
+	scales = proc_AllocScales (pr, conf);
 	scales_sam = (int*)    util_MemCalloc (conf->no, sizeof (int));
 	scales_tot = (double*) util_MemCalloc (conf->no, sizeof (double));
-	
-	for (i=0; i<conf->no; i++) {
-		size = (int) ceil ((double) pr->points->size / conf->scales[i]);
-		scales->scales[i].size = 0;
-		scales->scales[i].scale = conf->scales[i];
-		scales->scales[i].typeOfSignal = TestH_fGn;
-		scales->scales[i].times = NULL; 
+	if (scales == NULL || scales_sam == NULL || scales_tot == NULL)
+		goto done;
 
+	for (i=0; i < (int) conf->no; i++) {
+		size = (int) ceil ((double) pr->points->size / conf->scales[i]);
 		scales->scales[i].points = (double*) util_MemCalloc (size, 
 			sizeof (double));
+		if (scales->scales[i].points == NULL)
+			goto done;
 	}
 
-	for (p=0; p<pr->points->size; p++) {
-		for (i=0; i<conf->no; i++) {
+	for (p=0; p < (int) pr->points->size; p++) {
+		for (i=0; i < (int) conf->no; i++) {
 			scales_tot[i] += pr->points->points[p];
 			scales_sam[i]++;
 			if (scales_sam[i] == conf->scales[i] || 
-				p == pr->points->size - 1) {
+				p == (int) pr->points->size - 1) {
 				
 				size = scales->scales[i].size;
 				res = (double) scales_tot[i] / (double) scales_sam[i];
@@ -318,17 +365,22 @@ void proc_CreateScales (
 			}
 		}
 	}
-	pr->scales_on = ON;
+	complete = 1;
+	util_MemWr ((long) (proc_SizeOfProcess (pr)
+				+ sizeof (scales_sam) * conf->no
+				+ sizeof (scales_tot) * conf->no));
 
-	long int mem = proc_SizeOfProcess (pr)
-				+ sizeof (scales_sam) * conf->no +
-				+ sizeof (scales_tot) * conf->no;
-	util_MemWr (mem);
+done:
+	if (!complete)
+		proc_DeleteScales (pr);
 	util_MemFree (scales_tot);
 	util_MemFree (scales_sam);
 	util_TimeWr (&c);
 }
 
+/* Replaces the points of a process that has times by their sums over windows of m
+ * units of time, and drops the times. For packet sizes, this gives the traffic
+ * per window. */
 void proc_Aggregate (
 	proc_Process *pr,
 	int 		 m)
@@ -351,26 +403,28 @@ void proc_Aggregate (
 	TestHVerbosity = TestH_NONE;
 	proc_ScalesConfig *conf = proc_CreateScalesConfig (TestH_INC, m, m, 1);
 	TestHVerbosity = bak;
+	if (conf == NULL)
+		return;
 	proc_CreateScalesTimeAux (pr, conf, ON);
 
-	proc_DeletePoints (pr->points);
-	pr->points = proc_CreatePoints (pr->scales->scales[0].points, NULL, 
-		pr->scales->scales[0].size, scale, sig);
-	proc_DeleteScales (pr);
+	/* out of memory leaves the process as it was */
+	if (pr->scales_on == ON) {
+		proc_Points *agg = proc_CreatePoints (pr->scales->scales[0].points,
+			NULL, pr->scales->scales[0].size, scale, sig);
+		if (agg != NULL) {
+			proc_DeletePoints (pr->points);
+			util_MemFree (pr->points);
+			pr->points = agg;
+		}
+		proc_DeleteScales (pr);
+	}
+	util_MemFree (conf->scales);
+	util_MemFree (conf);
 
 	util_TimeWr (&c);
 }
 
-proc_Process* proc_Sum (
-	proc_Process *pr,
-	...) 
-{
-
-
-
-	return NULL;
-}
-
+/* Gives the points mean 0 and standard deviation 1, and marks them as noise. */
 void proc_Normalize (
 	proc_Process *pr)
 {
@@ -381,13 +435,15 @@ void proc_Normalize (
 	stat_Mean (pts);
 	stat_StdDeviation (pts);
 	int p;
-	for (p=0; p<pts->size; p++) {
+	for (p=0; p < (int) pts->size; p++) {
 		pts->points[p] = (pts->points[p] - pts->mean) 
 			/ pts->stdDev;
 	}
 	pr->points->typeOfSignal = TestH_fGn;
 }
 
+/* Replaces a path (fBm) by its increments (fGn). The first point stays, as if the
+ * path started at 0. */
 void proc_FractionalGaussianNoise (
 	proc_Process *pr)
 {
@@ -402,6 +458,7 @@ void proc_FractionalGaussianNoise (
 	pts->typeOfSignal = TestH_fGn;
 }
 
+/* Replaces noise (fGn) by its partial sums (fBm). */
 void proc_FractionalBrownianMotion (
 	proc_Process *pr)
 {
@@ -411,32 +468,10 @@ void proc_FractionalBrownianMotion (
 			" proc_FractionalBrownianMotion");
 	proc_Points *pts = pr->points;
 	int p;
-	for (p=1; p<pts->size; p++)
+	for (p=1; p < (int) pts->size; p++)
 		pts->points[p] += pts->points[p - 1];
 	pts->typeOfSignal = TestH_fBm;
 }
-
-/* void proc_CopyProcess (
-	proc_Process *src,
-	proc_Process *dst)
-{
-	if (src == NULL || dst != NULL ||
-		proc_CheckPoints (src->points) == ERR)
-		io_PrintErr (ERR, "invalid proc_Process structure(s) in"
-			" proc_CopyProcess");
-
-}
-
-void proc_CopyPoints (
-	proc_Points *src,
-	proc_Points *dst)
-{
-	if (src == NULL || dst != NULL ||
-		proc_CheckPoints (src) == ERR)
-		io_PrintErr (ERR, "invalid proc_Points structure(s) in"
-			" proc_CopyPoints");
-	dst = create
-} */
 
 void proc_DeleteProcess ( 
 	proc_Process *pr)
@@ -452,6 +487,7 @@ void proc_DeleteProcess (
 	}
 }
 
+/* Removes the scales, so that proc_CreateScales can run again. */
 void proc_DeleteScales ( 
 	proc_Process *pr)
 {
@@ -459,9 +495,8 @@ void proc_DeleteScales (
 		pr->scales_on == ON && pr->scales != NULL) {
 		if (pr->scales->conf != NULL) {
 			int s;
-			for (s=0; s<pr->scales->conf->no; s++)
+			for (s=0; s < (int) pr->scales->conf->no; s++)
 				proc_DeletePoints (&pr->scales->scales[s]);
-			// util_MemFree (pr->scales->conf->scales);
 		}
 		util_MemFree (pr->scales->scales);
 		util_MemFree (pr->scales);
@@ -470,6 +505,7 @@ void proc_DeleteScales (
 	}
 }
 
+/* Frees the arrays of pt, but not pt itself. */
 void proc_DeletePoints (
 	proc_Points *pt)
 {
@@ -482,6 +518,8 @@ void proc_DeletePoints (
 	}
 }
 
+/* The proc_CheckXxx functions return OK for a structure that the estimators can
+ * use, and ERR otherwise. This one needs scales. */
 int proc_CheckProcess ( 
 	proc_Process *pr)
 {
@@ -504,7 +542,7 @@ int proc_CheckScalesConfig (
 		conf->mov <= 0)
 		return ERR;
 	int i;
-	for (i=0; i<conf->no; i++)
+	for (i=0; i < (int) conf->no; i++)
 		if (conf->scales[i] < 1)
 			return ERR;
 	if (conf->typeOfScale == TestH_INC &&
@@ -514,10 +552,6 @@ int proc_CheckScalesConfig (
 		(conf->max - conf->min + 1 < 2 || conf->min < 1 || conf->mov < 2))
 		return ERR;
 
-	/* else if (typeOfScale == TestH_RAND && 
-	   (scale_min < 2 || scale_max < 3 || scale_min <= scale_max))
-		io_PrintErr (ERR, "invalid parameters in"
-			" proc_CreateScales"); */
 
 	return OK;
 }
@@ -530,7 +564,7 @@ int proc_CheckScales (
 	if (proc_CheckScalesConfig (sl->conf) == ERR)
 		return ERR;
 	int s;
-	for (s=0; s<sl->conf->no; s++)
+	for (s=0; s < (int) sl->conf->no; s++)
 		if (proc_CheckPoints (&sl->scales[s]) == ERR)
 			return ERR;
 	return OK;
@@ -548,6 +582,8 @@ int proc_CheckPoints (
 	return OK;
 }
 
+/* Printing. All of it goes to the standard output and depends on the verbosity
+ * flags of io.h. This one shows the fields of the structures. */
 void proc_PrintProcessStruct (
 	proc_Process *pr)
 {
@@ -641,6 +677,7 @@ void proc_PrintProcessStruct (
 	}
 }
 
+/* Name, size and type of the process, and its scales if it has them. */
 void proc_PrintHeader (
 	proc_Process *pr)
 {
@@ -660,13 +697,10 @@ void proc_PrintHeader (
 			fprintf (stdout, "\n");
 		if (pr->scales_on == ON)
 			proc_PrintHeaderScales (pr->scales->conf);
-			/* fprintf (stdout, " - %d scales, min: %d, max: %d, increment: %d\n",
-				pr->scales->scale_no,
-				pr->scales->scale_min, pr->scales->scale_max,
-				pr->scales->mov); */
 	}
 }
 
+/* The header and the number of points at each scale. */
 void proc_PrintProcess (
 	proc_Process *pr)
 {
@@ -676,7 +710,7 @@ void proc_PrintProcess (
 		fprintf (stdout, "\n");
 		if (TestHPrintPlain == OFF)
 			fprintf (stdout, "\t scale\t\t points\n");
-		for (s=0; s<pr->scales->conf->no; s++) {
+		for (s=0; s < (int) pr->scales->conf->no; s++) {
 			fprintf (stdout, " %12d\t%15lld\n",
 				pr->scales->scales[s].scale, pr->scales->scales[s].size);
 		}
@@ -684,6 +718,7 @@ void proc_PrintProcess (
 	}
 }
 
+/* The points at every scale, one column per scale. */
 void proc_PrintScales (
 	proc_Process *pr)
 {
@@ -699,17 +734,17 @@ void proc_PrintScales (
 		int p, s;
 		fprintf (stdout, "\n");
 		if (TestHPrintPlain == OFF) {
-			for (s=0; s<conf->no; s++)
+			for (s=0; s < (int) conf->no; s++)
 				fprintf (stdout, "%12d    ", conf->scales[s]);
 			fprintf (stdout, "\n");
-			for (s=0; s<conf->no; s++)
+			for (s=0; s < (int) conf->no; s++)
 				fprintf (stdout, "%12lld    ", scales->scales[s].size);
 			fprintf (stdout, "\n");
 		}
-		for (p=0; p<scales->scales[0].size; p++) {
+		for (p=0; p < (int) scales->scales[0].size; p++) {
 			fprintf (stdout, " ");
-			for (s=0; s<scales->conf->no; s++)
-				if (p < scales->scales[s].size)
+			for (s=0; s < (int) scales->conf->no; s++)
+				if (p < (int) scales->scales[s].size)
 					fprintf (stdout, "%15.8lf ", scales->scales[s].points[p]);
 			fprintf (stdout, "\n");
 		}
@@ -717,6 +752,7 @@ void proc_PrintScales (
 	}
 }
 
+/* The points, one per line, with their times if they have them. */
 void proc_PrintPoints (
 	proc_Points *pt)
 {
@@ -732,7 +768,7 @@ void proc_PrintPoints (
 			} else
 				fprintf (stdout, "\t\t points\n");
 		}
-		for (p=0; p<pt->size; p++) {
+		for (p=0; p < (int) pt->size; p++) {
 			fprintf (stdout, "  %10d", p+1);
 			if (pt->times != NULL)
 				fprintf (stdout, " %20.4lf", pt->times[p]);
@@ -743,6 +779,7 @@ void proc_PrintPoints (
 	}
 }
 
+/* The type, range and list of the scales. */
 void proc_PrintHeaderScales (
 	proc_ScalesConfig *conf)
 {
@@ -759,17 +796,17 @@ void proc_PrintHeaderScales (
 			fprintf (stdout, ", exp base: %d\n", conf->mov);
 		int i;
 		fprintf (stdout, "\n [");
-		for (i=0; i<conf->no; i++) {
+		for (i=0; i < (int) conf->no; i++) {
 			fprintf (stdout, " %d", conf->scales[i]);
-			if (i != conf->no - 1)
+			if (i != (int) conf->no - 1)
 				fprintf (stdout, ",");
-		// else if (typeOfScale == TestH
 		}
 		fprintf (stdout, "]\n\n");
 	}
 }
 
-static char* proc_TypeOfScale ( 
+/* Name of a type of scale. */
+static char* proc_TypeOfScale (
 	tos scl)
 {
 	if (scl == TestH_INC)
@@ -782,7 +819,7 @@ static char* proc_TypeOfScale (
 		return "undefined";
 }
 
-
+/* Bytes taken by the points of the process and of its scales. */
 long int proc_SizeOfProcess (
 	proc_Process *pr)
 {
@@ -797,7 +834,7 @@ long int proc_SizeOfProcess (
 		}
 		if (pr->scales != NULL && pr->scales->conf != NULL) {
 			int s;
-			for (s=0; s<pr->scales->conf->no; s++)
+			for (s=0; s < (int) pr->scales->conf->no; s++)
 				sum += sizeof (pr->scales->scales[s].points) * 
 					pr->scales->scales[s].size;
 		}

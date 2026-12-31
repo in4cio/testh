@@ -71,8 +71,8 @@ double dist_ParetoCDF (double x, double xm, double alpha);
 double dist_ExponentialCDF (double x, double lambda);
 
 double dist_UnifInv (double a, double b);
-double dist_GaussBoxMuller ();
-double dist_GaussPolar ();
+double dist_GaussBoxMuller (void);
+double dist_GaussPolar (void);
 double dist_ParetoInv (double xm, double alpha);
 double dist_ExponentialInv (double lambda);
 

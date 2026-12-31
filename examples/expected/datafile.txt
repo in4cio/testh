@@ -1,0 +1,9 @@
+4096 values
+estimator              H      95% interval
+whittle                the method could not produce an estimate
+local-whittle          0.768  [0.702, 0.834]
+wavelet, octaves 1+    1.025  [1.002, 1.049]
+wavelet, octaves 2+    0.946  [0.912, 0.980]
+wavelet, octaves 3+    0.858  [0.807, 0.908]
+wavelet, octaves 4+    0.781  [0.705, 0.857]
+wavelet, octaves 5+    0.697  [0.576, 0.818]

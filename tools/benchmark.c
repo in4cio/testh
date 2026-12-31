@@ -13,6 +13,10 @@
  *
  * usage: testh_benchmark GEN H N REPS [SEED] [EST,EST,...] [--header]
  */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L /* clock_gettime */
+#endif
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

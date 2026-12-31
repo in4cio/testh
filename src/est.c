@@ -15,9 +15,18 @@
 
 #define TESTH_MAX 256
 
-static char TestHEstFile[TESTH_MAX] = {'\0'}; 
+/* file the log-log points go to when TestHEstWrToFile is ON */
+static char TestHEstFile[TESTH_MAX] = {'\0'};
 
+/*
+ * Every est_XxxFit below is the estimator est_Xxx of est.h with one more
+ * argument: the points of the log-log fit, for the array interface (NULL to
+ * leave them out). They return NAN when there is no estimate or when memory
+ * runs out (see util_MemHasFailed).
+ */
 
+/* prints the header of estimator e, and starts its output file; res == ON if
+ * the points will be printed, mom is the moment of TestH_AMT */
 static void est_Init (
 	proc_Process *pr,
 	est e,
@@ -67,10 +76,7 @@ static void est_Init (
 	}
 
 	if (TestHEstWrToFile == ON) {
-		memset (TestHEstFile, '\0', TESTH_MAX);
-		strncpy (TestHEstFile, pr->name, strlen (pr->name));
-		strncat (TestHEstFile, ".", 1);
-		strncat (TestHEstFile, e2, strlen (e2));
+		snprintf (TestHEstFile, TESTH_MAX, "%s.%s", pr->name, e2);
 		io_FileClean (TestHEstFile);
 	}
 
@@ -86,6 +92,7 @@ static void est_Init (
 	}
 }
 
+/* prints one point of the fit, (log m, lest), and writes it to the file */
 static void est_PrintResult (
 	int 	m,
 	double 	lest)
@@ -116,6 +123,8 @@ static void est_WriteFit (
 			top - low);
 }
 
+/* prints the estimate h and the fractal dimension 2 - h; m is the slope and
+ * mom the moment, for TestH_AMT */
 static void est_PrintH (
 	est 	e,
 	double 	h,
@@ -143,24 +152,32 @@ static void est_PrintH (
 }
 
 
+/*
+ * Mean of R/S over the blocks of one scale, or NAN if it is undefined for
+ * all of them. pt->points holds the block means. Within a block, R is the
+ * range of the partial sums of the deviations from the block mean, and S the
+ * standard deviation of the block (divisor: the block length).
+ */
 static double est_RescaledRangeStatisticsAux (
-	proc_Points *fodp, // original points, first order differences process 
-	proc_Points *pt)   // scale points
-{    
+	proc_Points *fodp, // the noise itself
+	proc_Points *pt)   // its block means at this scale
+{
 	if (proc_CheckPoints (pt) == ERR || proc_CheckPoints (fodp) == ERR)
 		io_PrintErr (ERR, "invalid proc_Points structure(s) in"
 			" est_RescaledRangeStatisticsAux");
 
 	int i, j, l, c, used = 0;
+	const int blocks = (int) pt->size, scale = (int) pt->scale;
+	const int size = (int) fodp->size;
 	long double ds, min, max;
 	long double ssum, rs_tot;
 
-	for (i=0, rs_tot=0.0; i<pt->size; i++) {
+	for (i=0, rs_tot=0.0; i<blocks; i++) {
 		/* R/S is undefined on a block of constant values (S = 0), such as an
 		 * idle period in network traffic: leave the block out of the mean */
-		long first = (long) pt->scale * i, last = first + pt->scale;
-		if (last > (long) fodp->size)
-			last = (long) fodp->size;
+		long first = (long) scale * i, last = first + scale;
+		if (last > size)
+			last = size;
 		while (last - 1 > first && fodp->points[last-1] == fodp->points[first])
 			last--;
 		if (last - 1 <= first)
@@ -168,21 +185,17 @@ static double est_RescaledRangeStatisticsAux (
 		max = -DBL_MAX; min = DBL_MAX;
 		ssum = 0.0;
 		c = 0;
-		for (j=0; j<pt->scale; j++) {
+		/* ds is the partial sum up to the j-th value of the block; the last
+		 * one, over the whole block, also gives the sum of squares */
+		for (j=0; j<scale; j++) {
 			ds = 0.0;
-			for (l=pt->scale*i; l<=pt->scale*i+j && l<fodp->size; l++) {
+			for (l=scale*i; l<=scale*i+j && l<size; l++) {
 				ds += fodp->points[l] - pt->points[i];
-				if (j == pt->scale - 1) {
+				if (j == scale - 1) {
 					c++;
 					ssum += (fodp->points[l] * fodp->points[l]);
 				}
 			}
-			// if (j == pt->scale-1 && abs (ds) != 0.0)
-			// 	fprintf (stdout, "\t%d %d %d %Lf\n", l, pt->scale, j, ds);
-			// fprintf (stdout, " %lf\n", ssum);
-				// ssum = 0.0 many times on the normalized process of
-				// the aggregation of renewal processes
-				// below NaN is obtained because sqrt (0.0)
 			if (ds < min) min = ds;
 			if (ds > max) max = ds;
 		}
@@ -192,20 +205,17 @@ static double est_RescaledRangeStatisticsAux (
 			max = 0.0;
 		long double stdDev = (long double) sqrt (ssum / (long double) c - 
 			pt->points[i] * pt->points[i]);
-			// stdDev == 0.0 ? 1.0 : stdDev;
 		/* rounding can also leave no variance in an almost constant block */
 		if (!(stdDev > 0.0))
 			continue;
 		rs_tot += (max - min) / stdDev;
 		used++;
-		/* fprintf (stdout, "\t%d %Lf %Lf %d %Lf %lf %Lf\n", 
-			i, rs_tot, stdDev, c, ssum, pt->points[i] * pt->points[i],
-			ssum / (long double) c - pt->points[i] * pt->points[i]); */
 	}
 
 	return used > 0 ? (double) (rs_tot / used) : NAN;
 }
 
+/* R/S: the slope of log E[R/S] against the log of the block size is H. */
 double est_RescaledRangeStatisticsFit (
 	proc_Process *pr,
 	th_loglog 	 *ll)
@@ -225,10 +235,15 @@ double est_RescaledRangeStatisticsFit (
 	scales = pr->scales;
 	x = (double*) util_MemMalloc (scales->conf->no * sizeof (double));
 	y = (double*) util_MemMalloc (scales->conf->no * sizeof (double));
+	if (x == NULL || y == NULL) {
+		util_MemFree (x);
+		util_MemFree (y);
+		return NAN;
+	}
 
 	est_Init (pr, TestH_RS, ON, -1);
 
-	for (s=0; s<scales->conf->no; s++) {
+	for (s=0; s < (int) scales->conf->no; s++) {
 		points = &scales->scales[s];
 		
 		/* a scale at which every block is constant has no point */
@@ -251,6 +266,11 @@ double est_RescaledRangeStatisticsFit (
 	}
 
 	reg_Linear *l = reg_LeastSquareMeans (y, x, k, ON);
+	if (l == NULL) {
+		util_MemFree (x);
+		util_MemFree (y);
+		return NAN;
+	}
 	double Rsquared = reg_CoefficientOfDetermination (y, x, k);
 	dist_F (Rsquared, k);
 	loglog_Fill (ll, x, y, NULL, k, 0, k, l->m, l->b);
@@ -269,6 +289,11 @@ double est_RescaledRangeStatisticsFit (
 }
 
 
+/*
+ * Absolute moments: the mean of |X^(m) - mean|^mom over the blocks of size m
+ * decays as m^(mom (H - 1)), so H = 1 + slope / mom. mom = 2 is the
+ * variance-time method. The caller has checked pr and printed the header.
+ */
 static double est_AbsoluteMomentsTimeAux (
 	proc_Process *pr,
 	int 		 mom,
@@ -284,19 +309,25 @@ static double est_AbsoluteMomentsTimeAux (
 	scales = pr->scales;
 	x = (double*) util_MemMalloc (scales->conf->no * sizeof (double));
 	y = (double*) util_MemMalloc (scales->conf->no * sizeof (double));
-	
-	// stat_AbsoluteMomentsTime (pr->points, mom);
-	// double y_o = log (pr->points->amt);
+	if (x == NULL || y == NULL) {
+		util_MemFree (x);
+		util_MemFree (y);
+		return NAN;
+	}
 
-	for (s=0; s<scales->conf->no; s++) {
+	for (s=0; s < (int) scales->conf->no; s++) {
 		stat_AbsoluteMomentsTime (&scales->scales[s], mom);
 		y[s] = log (scales->scales[s].amt);
 		x[s] = log (scales->scales[s].scale);
 		est_PrintResult (scales->scales[s].scale, y[s]);
-		// fprintf (stdout, " %lf\n", (y[s] - y_o) / (2 * x[s]) + 1);
 	}
 
 	reg_Linear *l = reg_LeastSquareMeans (y, x, scales->conf->no, ON);
+	if (l == NULL) {
+		util_MemFree (x);
+		util_MemFree (y);
+		return NAN;
+	}
 	double Rsquared = reg_CoefficientOfDetermination (y, x, scales->conf->no);
 	dist_F (Rsquared, scales->conf->no);
 	loglog_Fill (ll, x, y, NULL, scales->conf->no, 0, scales->conf->no,
@@ -378,6 +409,12 @@ double est_EmbeddedBranchingProcess (
 	long n = (long) pts->size, t;
 	int k;
 	double *path = (double*) util_MemMalloc (n * sizeof (double));
+	long *crossings = (long*) util_MemCalloc (K, sizeof (long));
+	if (path == NULL || crossings == NULL) {
+		util_MemFree (path);
+		util_MemFree (crossings);
+		return NAN;
+	}
 	double inc_sd = 0.0, inc_mean = 0.0;
 
 	if (pts->typeOfSignal == TestH_fGn) {
@@ -403,11 +440,14 @@ double est_EmbeddedBranchingProcess (
 		inc_sd = sqrt (inc_sd / (n - 1));
 	}
 
-	if (!(inc_sd > 0.0))
-		io_PrintErr (ERR, "constant series in"
+	if (!(inc_sd > 0.0)) {
+		io_PrintError (ERR, "constant series in"
 			" est_EmbeddedBranchingProcess");
+		util_MemFree (path);
+		util_MemFree (crossings);
+		return NAN;
+	}
 
-	long *crossings = (long*) util_MemCalloc (K, sizeof (long));
 	for (k=0; k<K; k++) {
 		double d = inc_sd * ldexp (1.0, k);
 		double g = path[0];
@@ -453,231 +493,151 @@ double est_EmbeddedBranchingProcess (
 
 
 
+/*
+ * Autocorrelation method (Kettani and Gubner, 2006). The lag-1
+ * autocorrelation of fGn is r = 2^(2H-1) - 1, so H = (1 + log2 (1 + r)) / 2.
+ */
 double est_AutocorrelationFunction (
 	proc_Process 	*pr)
 {
 	if (proc_CheckProcess (pr) == ERR)
 		io_PrintErr (ERR, "invalid proc_Process structure in"
 			" est_AutocorrelationFunction");
-	
+
 	clock_t c;
 	util_TimeIt (&c);
 
 	est_Init (pr, TestH_HEAF, OFF, -1);
-	
-	//proc_Scales *scales = pr->scales;
+
 	proc_Points *points = pr->points;
+	const int size = (int) points->size;
+	int i;
+	double gamma_0 = 0.0, gamma_1 = 0.0;	/* autocovariance at lags 0, 1 */
 
-    int i = 0; // general purpose
-    int k = 0; // general purpose
+	stat_Mean (points);
+	for (i=0; i<size; i++)
+		gamma_0 += (points->points[i] - points->mean) *
+			(points->points[i] - points->mean);
+	gamma_0 = gamma_0 / points->size;
+	for (i=0; i<size-1; i++)
+		gamma_1 += (points->points[i] - points->mean) *
+			(points->points[i + 1] - points->mean);
+	gamma_1 = gamma_1 / points->size;
 
-    double gamma_0 = 0.0;
-    double gamma_1 = 0.0;
-    double H = 0.0;
+	double H = 0.5 + (1 / (2 * log (2))) * log (1 + (gamma_1 / gamma_0));
 
+	if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+		fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", H);
 
-    stat_Mean(points);
-
-    k = 0;
-    for(i = 0; i < (points->size - k); i++){
-        gamma_0 += (points->points[i] - points->mean) * (points->points[i + k] - points->mean);
-    }
-    gamma_0 = gamma_0 / points->size;
-
-    k =1 ;
-    for(i = 0; i < (points->size - k); i++){
-        gamma_1 += (points->points[i] - points->mean) * (points->points[i + k] - points->mean);
-    }
-    gamma_1 = gamma_1 / points->size;
-
-    H = 0.5 + (1 / (2 * log(2)) ) * log(1 + (gamma_1 / gamma_0));
-
-    if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
-        fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", H);
-
-    
-	long int mem = sizeof (double);
-	util_MemWr (mem);
-	//util_MemFree (l);
 	util_TimeWr (&c);
-	//return H;
 	return H;
-
 }
 
+
+/*
+ * The window sizes est_Higuchi uses: 50 steps, equal on a log scale, from 1
+ * to largest, rounded down, without the size 1 and without repeats. Writes
+ * them to sizes unless it is NULL, and returns how many there are.
+ */
+static int est_HiguchiSizes (
+	int 	largest,
+	double 	*sizes)
+{
+	const int steps = 50;
+	const double delta = log10 (largest) / steps;
+	double exponent = 0.0;
+	int i, size, prev = -1, count = 0;
+
+	for (i=1; i<=steps; i++) {
+		exponent += delta;
+		size = i == steps ? largest : (int) pow (10, exponent);
+		if (size != prev && size > 1) {
+			if (sizes != NULL)
+				sizes[count] = size;
+			prev = size;
+			count++;
+		}
+	}
+	return count;
+}
 
 double est_HiguchiFit (
-    proc_Process    *pr,
-    th_loglog       *ll)
+	proc_Process 	*pr,
+	th_loglog 		*ll)
 {
-    if (proc_CheckProcess (pr) == ERR)
-        io_PrintErr (ERR, "invalid proc_Process structure in"
-            " est_Higuchi");
-    
-    clock_t c;
-    util_TimeIt (&c);
+	/*
+	 * Length of the curve (Higuchi, 1988). For each window size m, the path
+	 * is sampled every m points from each of the m possible starts, and L(m)
+	 * is the normalised length of the resulting curve, averaged over the
+	 * starts. For a path with Hurst parameter H, L(m) ~ m^(H-2), so H is 2
+	 * plus the slope of log L(m) against log m. The sizes go up to N / 5 and
+	 * the line is fitted to those between 50% and 60% of the way up the list,
+	 * both empirical choices of the original implementation.
+	 */
+	if (proc_CheckProcess (pr) == ERR)
+		io_PrintErr (ERR, "invalid proc_Process structure in"
+			" est_Higuchi");
 
-    est_Init (pr, TestH_HIG, OFF, -1);
- 
-    //proc_Scales *scales;
-    proc_Points *points = pr->points;
+	clock_t c;
+	util_TimeIt (&c);
 
-    int i = 0;
-    int j = 0;
-    int h = 0;
-    int k = 0;
-    int acc = 0; 
-    int val = 0; 
-    int logBins = 0;
-    int mlarge = 0;
-    int n = 0; 
-    int m = 0;
-    int cutMin = 0;
-    int cutMax = 0;
+	est_Init (pr, TestH_HIG, OFF, -1);
 
-    double aux = 0.0; 
-    double aux1 = 0.0; 
-    double logMin = 0.0; 
-    double logMax = 0.0; 
-    double delta = 0.0; 
-    double accDelta = 0;
+	proc_Points *points = pr->points;
+	const int size = (int) points->size;
+	const int largest = size / 5;
+	const int n = est_HiguchiSizes (largest, NULL);
+	int i, j, s;
 
-    double *sequence = (double *) calloc(points->size + 1, sizeof(double));
-    double *M; 
-    double *curveLength;
-    double **temp_lenght;
-    int M_last;
+	double *path = (double*) util_MemMalloc ((points->size + 1) * sizeof (double));
+	double *x = (double*) util_MemMalloc ((n + 1) * sizeof (double));
+	double *y = (double*) util_MemMalloc ((n + 1) * sizeof (double));
+	if (path == NULL || x == NULL || y == NULL) {
+		util_MemFree (path);
+		util_MemFree (x);
+		util_MemFree (y);
+		return NAN;
+	}
 
-    int sizeM = 0;
-    int sizeCurveLength = 0;
-    int sizeTemp_lenght = 0;
+	/* path[i] is the sum of the first i values */
+	path[0] = 0.0;
+	for (i=1; i<=size; i++)
+		path[i] = path[i-1] + points->points[i-1];
 
-    reg_Linear r;
+	est_HiguchiSizes (largest, x);
+	for (s=0; s<n; s++) {
+		const int m = (int) x[s];
+		const int k = (size - m) / m;
+		double total = 0.0;
+		for (i=1; i<=m; i++) {
+			double length = 0.0;
+			for (j=1; j<=k; j++)
+				length += fabs (path[i + j*m] - path[i + (j-1)*m]);
+			total += length / k;
+		}
+		y[s] = log (total * ((points->size - 1) / pow (m, 3)));
+	}
+	for (s=0; s<n; s++)
+		x[s] = log (x[s]);
 
+	/* the part of the list the line is fitted to */
+	const int low = n / 2 - 1, top = 6 * n / 10 - 1;
+	reg_Linear r = reg_LeastSquareMeansLimited (x, y, low, top, OFF);
+	/* reg_LeastSquareMeansLimited returns the slope in b */
+	loglog_Fill (ll, x, y, NULL, n, low, top, r.b, r.m);
+	est_WriteFit (x, y, low, top);
+	const double H = 2 + r.b;
 
-    for(i = 1; i <= points->size; i++){
-        aux = 0.0;
-        for(j = 1; j <= i; j++){
-            aux += points->points[j-1];
-        }
-        sequence[i] = aux;
-    }
+	if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+		fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", H);
 
-    mlarge = floor(points->size / 5); //5 is an empirical value!
-
-    logMin = log10(1);
-    logMax = log10(mlarge);
-    logBins = 50; //empirical value
-    delta = (logMax - logMin) / logBins;
-    accDelta = 0;
-    val = 0;
-    j = -1;
-    acc = 0;
-
-    for (i = 1; i <= logBins; ++i) {
-        accDelta += delta;
-        val = (int)((pow(10, logMin + accDelta)));
-        if (i == logBins) val = mlarge;
-        if (j != val && val > 1) {
-            j = val;
-            acc++;
-        }
-    }
-    n = acc;
-
-    M = (double *) util_MemCalloc(n + 1, sizeof(double));
-    sizeM = n + 1;
-
-    j = -1;
-    accDelta = 0;
-    acc = 1;
-
-    for (i = 1; i <= logBins; ++i){
-        accDelta += delta;
-        val = (int)((pow(10, logMin + accDelta)));
-        if (i==logBins) val = mlarge;
-
-        if (j != val && val > 1) {
-            j = val;
-            M[acc] = val;
-            acc++;
-        }
-    }
-
-    cutMin = ceil(n / 2);
-    cutMax = floor(6 * n / 10);
-
-    curveLength = (double *) util_MemCalloc(n + 1, sizeof(double));
-    sizeCurveLength = n + 1;
-
-    m = M[1];
-    k = floor((points->size - m) / m);
-    m = M[n];
-    M_last = m;
-
-    temp_lenght = util_MemMalloc( (m + 2) * sizeof(double *));
-
-    for (i = 0; i <= m + 1; i++) {
-        temp_lenght[i] = util_MemMalloc( (k + 2) * sizeof(double));
-        sizeTemp_lenght += (k + 2);
-    }
-
-    for (h = 1; h <= n; h++) {
-        m = M[h];
-        k = floor((points->size - m) / m);
-        aux = 0;
-        for (i = 1; i <= m; i++) {
-            aux1 = 0;
-            for (j = 1; j <= k; j++){
-                temp_lenght[i][j] = fabs(sequence[i + j * m] - sequence[i + (j - 1) * m]);
-                aux1 += temp_lenght[i][j];
-            }
-            aux1 /= k;
-            aux += aux1;
-        }
-        curveLength[h] = aux * ((points->size - 1) / pow(m, 3));
-    }
-
-
-    for (i = 1; i <= n; i++) {
-        M[i] = log(M[i]);
-        curveLength[i] = log(curveLength[i]);
-    }
-
-    r = reg_LeastSquareMeansLimited(M, curveLength, cutMin, cutMax, OFF);
-    /* the arrays start at index 1; r.b is the slope and r.m the intercept */
-    loglog_Fill (ll, M + 1, curveLength + 1, NULL, n, cutMin - 1, cutMax - 1,
-        r.b, r.m);
-    est_WriteFit (M, curveLength, cutMin, cutMax);
-
-    if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
-        fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", 2 + r.b);
-
-
-
-
-
-    long int mem = sizeof (sequence) * points->size + 
-    			sizeof (M) * sizeM +
-    			sizeof (curveLength) * sizeCurveLength +
-    			sizeof (temp_lenght) * sizeTemp_lenght;
-    util_MemWr (mem);
-    util_TimeWr (&c);
- 
-    free(sequence);
-    free(M); 
-    free(curveLength);
-    for (i = 0; i <= M_last + 1; i++)
-        free(temp_lenght[i]);
-    free(temp_lenght);
-    
-    return 2 + r.b;
+	util_MemWr ((long) (sizeof (double) * (points->size + 2 * n + 3)));
+	util_MemFree (path);
+	util_MemFree (x);
+	util_MemFree (y);
+	util_TimeWr (&c);
+	return H;
 }
-
-
-
-
-
 
 
 double est_DetrendedFluctuationAnalysisFit (
@@ -711,12 +671,18 @@ double est_DetrendedFluctuationAnalysisFit (
 
     double *profile = (double *) util_MemMalloc (n * sizeof (double));
     stat_Mean (points);
-    func_CumulativeSums (points->points, profile, points->mean, (int) n);
 
     int maxSizes = (int) (8.0 * log2 ((double) maxWindow / minWindow)) + 2;
     double *logS = (double *) util_MemMalloc (maxSizes * sizeof (double));
     double *logF = (double *) util_MemMalloc (maxSizes * sizeof (double));
     int k, nSizes = 0;
+    if (profile == NULL || logS == NULL || logF == NULL) {
+        util_MemFree (profile);
+        util_MemFree (logS);
+        util_MemFree (logF);
+        return NAN;
+    }
+    func_CumulativeSums (points->points, profile, points->mean, (int) n);
     long prev = 0;
 
     for (k=0; k<maxSizes; k++) {
@@ -779,81 +745,69 @@ double est_PeriodogramFit (
 	proc_Process 	*pr,
 	th_loglog 		*ll)
 {
+	/*
+	 * Periodogram method. Near frequency 0 the spectral density of fGn
+	 * behaves as |lambda|^(1-2H), so H = (1 - slope) / 2 for the line fitted
+	 * to the log of the periodogram against the log of the frequency. The
+	 * line uses the lowest 2% of the N frequencies. The FFT needs a series
+	 * whose length is a power of two.
+	 */
 	if (proc_CheckProcess (pr) == ERR)
 		io_PrintErr (ERR, "invalid proc_Process structure in"
-			" est_RescaledRangeStatistics");
-	
+			" est_Periodogram");
+
 	clock_t c;
 	util_TimeIt (&c);
 
 	est_Init (pr, TestH_PER, OFF, -1);
 
-	proc_Scales *scales = pr->scales;
 	proc_Points *points = pr->points;
+	const int size = (int) points->size;
+	/* how many ordinates are computed and reported */
+	const int limit = size / (int) pr->scales->conf->no;
+	const int top = (int) (size * 0.02);
+	int i;
 
-    int i = 0;
+	func_complexNumber *z = util_MemCalloc (size, sizeof (func_complexNumber));
+	func_complexNumber *tmp = util_MemCalloc (size, sizeof (func_complexNumber));
+	double *x = util_MemCalloc (size / 2, sizeof (double));
+	double *y = util_MemCalloc (size / 2, sizeof (double));
+	if (z == NULL || tmp == NULL || x == NULL || y == NULL) {
+		util_MemFree (z);
+		util_MemFree (tmp);
+		util_MemFree (x);
+		util_MemFree (y);
+		return NAN;
+	}
 
-    double *x;
-    double *y;
+	for (i=0; i<size; i++)
+		z[i].real = points->points[i];
+	func_FastFourierTransform (z, size, tmp);
 
-    int limit = (int) points->size / scales->conf->no; 
+	for (i=0; i<limit; i++) {
+		/* ordinate i + 1: the zero frequency only holds the mean */
+		double I = (pow (z[i+1].real, 2) + pow (z[i+1].imag, 2)) / (PI2 * points->size);
+		x[i] = log ((PI / points->size) * (i + 1));
+		y[i] = log (I != 0.0 ? I : 0.0001);
+	}
 
+	reg_Linear r = reg_LeastSquareMeansLimited (x, y, 0, top, OFF);
+	/* reg_LeastSquareMeansLimited returns the slope in b */
+	loglog_Fill (ll, x, y, NULL, limit, 0, top, r.b, r.m);
+	est_WriteFit (x, y, 0, top);
+	const double H = (1 - r.b) / 2;
 
-    func_complexNumber *complexVec = util_MemCalloc (points->size, sizeof(func_complexNumber));
-    func_complexNumber *tmpComplexVec =  util_MemCalloc (points->size, sizeof(func_complexNumber));
+	if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
+		fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", H);
 
-    x =  util_MemCalloc((points->size / 2), sizeof(double));
-    y =  util_MemCalloc((points->size / 2), sizeof(double));
-
-
-    for (i = 0; i < points->size; i++) {
-    	complexVec[i].real = points->points[i];
-    }
-
-    func_FastFourierTransform(complexVec, points->size, tmpComplexVec);
-
-    for (i = 0; i < limit + 1; i++) {
-        complexVec[i].real = pow(complexVec[i].real, 2);
-        complexVec[i].imag = pow(complexVec[i].imag, 2);
-
-        complexVec[i].real =  (complexVec[i].real + complexVec[i].imag) / (PI2 * points->size); 
-    }
-
-    for (i = 0; i < limit; i++) {
-        x[i] = log((PI / points->size) * (i + 1));
-    }
-
-    for (i = 0; i < limit; i++) {
-        if (complexVec[i + 1].real != 0.0) 
-        	y[i] = log(complexVec[i + 1].real);
-        else 
-        	y[i] = log(0.0001);
-    }
-
-    int top = (int) points->size * 0.02;
-    reg_Linear r = reg_LeastSquareMeansLimited(x, y, 0, top, OFF);
-    loglog_Fill (ll, x, y, NULL, limit, 0, top, r.b, r.m);
-    est_WriteFit (x, y, 0, top);
-
-
-    if (TestHVerbosity > TestH_NONE && TestHEstPrintH == ON)
-        fprintf (stdout, "   H:\t\t\t\t= %.6lf\n", (1 - r.b) / 2);
-
-
-	long int mem = sizeof (complexVec) * points->size +
-				sizeof (tmpComplexVec) * points->size +
-				sizeof (x) * (points->size / 2) +
-				sizeof (y) * (points->size / 2);
-	util_MemWr (mem);
-
-	util_MemFree(complexVec);
-	util_MemFree(tmpComplexVec);			
-    util_MemFree(x);
-    util_MemFree(y);
-
+	util_MemWr ((long) (2 * size * sizeof (func_complexNumber) +
+		size * sizeof (double)));
+	util_MemFree (z);
+	util_MemFree (tmp);
+	util_MemFree (x);
+	util_MemFree (y);
 	util_TimeWr (&c);
-	return ((1 - r.b) / 2);
-
+	return H;
 }
 
 

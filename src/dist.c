@@ -1,4 +1,8 @@
-
+/*
+ * Probability distributions: densities (PDF), distribution functions (CDF)
+ * and random values (Inv, by inversion of the CDF, and the two normal
+ * generators).
+ */
 #include "normal.h"
 #include "stat.h"
 #include "dist.h"
@@ -13,7 +17,7 @@
 #include <float.h>
 #include <limits.h>
 
-
+/* OK if d is one of the distributions of dist.h, ERR otherwise. */
 int dist_CheckDist (
 	dist d)
 {
@@ -29,6 +33,9 @@ int dist_CheckDist (
 	return OK;
 }
 
+/* Density of d at x, with standard parameters: uniform on (0, 1), normal with
+ * mean 0 and variance 1, Pareto with minimum 1 and shape 1, exponential with
+ * rate 1. dist_CDFProb uses the same ones. */
 double dist_PDFProb (
 	dist 	d,
 	double 	x)
@@ -51,6 +58,8 @@ double dist_PDFProb (
 			break;
 	}
 }
+
+/* Distribution function of d at x. */
 double dist_CDFProb (
 	dist 	d,
 	double 	x)
@@ -74,12 +83,15 @@ double dist_CDFProb (
 	}
 }
 
+/* Uniform on (a, b); the density is the same everywhere inside. */
 double dist_UnifPDF (
 	double a,
 	double b)
 {
 	return 1.0 / (b - a);
 }
+
+/* Normal with mean mu and standard deviation sigma. */
 double dist_GaussPDF (
 	double x,
 	double mu,
@@ -89,6 +101,8 @@ double dist_GaussPDF (
 		pow (NEPER, -((x-mu)*(x-mu)) / (2*sigma*sigma));
 	return y;
 }
+
+/* Pareto with minimum xm and shape alpha. */
 double dist_ParetoPDF (
 	double x,
 	double xm,
@@ -98,6 +112,8 @@ double dist_ParetoPDF (
 		return 0.0;
 	return (alpha*pow (xm, alpha)) / pow (x, alpha+1);
 }
+
+/* Exponential with rate lambda. */
 double dist_ExponentialPDF (
 	double x,
 	double lambda)
@@ -107,6 +123,7 @@ double dist_ExponentialPDF (
 	return lambda * pow (NEPER, -lambda*x);
 }
 
+/* The distribution functions, with the same parameters as the densities. */
 double dist_UnifCDF (
 	double x,
 	double a,
@@ -143,7 +160,7 @@ double dist_ExponentialCDF (
 	return 1.0 - pow (NEPER, -lambda*x); 
 }
 
-
+/* A random value uniform on [a, b). */
 double dist_UnifInv (
 	double a,
 	double b)
@@ -153,6 +170,8 @@ double dist_UnifInv (
 		+ a;
 }
 
+/* Normal values from the generator state s (Box and Muller, 1958). Each pair of
+ * uniform values gives two normal ones; the second waits in the cache c. */
 double normal_BoxMuller (normal_Cache *c, uint64_t s[4])
 {
 	c->on = !c->on;
@@ -165,6 +184,8 @@ double normal_BoxMuller (normal_Cache *c, uint64_t s[4])
 		: sqrt (-2.0 * log (c->u1)) * cos (2.0 * PI * c->u2);
 }
 
+/* The same with the polar method of Marsaglia, which needs no trigonometric
+ * functions but rejects about a fifth of the pairs. */
 double normal_Polar (normal_Cache *c, uint64_t s[4])
 {
 	c->on = !c->on;
@@ -180,7 +201,9 @@ double normal_Polar (normal_Cache *c, uint64_t s[4])
 		: c->u2 * sqrt (-2 * log (c->w) / c->w);
 }
 
-double dist_GaussBoxMuller ()
+/* The two methods on the global generator of rng.h. A new seed discards the
+ * value left in the cache, so a seed always gives the same sequence. */
+double dist_GaussBoxMuller (void)
 {
 	static normal_Cache c;
 	static unsigned long gen = 0;
@@ -192,7 +215,7 @@ double dist_GaussBoxMuller ()
 	return normal_BoxMuller (&c, s);
 }
 
-double dist_GaussPolar ()
+double dist_GaussPolar (void)
 {
 	static normal_Cache c;
 	static unsigned long gen = 0;
@@ -204,6 +227,7 @@ double dist_GaussPolar ()
 	return normal_Polar (&c, s);
 }
 
+/* A random Pareto value with minimum xm and shape alpha. */
 double dist_ParetoInv (
 	double xm,
 	double alpha)
@@ -211,13 +235,15 @@ double dist_ParetoInv (
 	return xm / pow (1.0 - rng_Uniform (), 1.0 / alpha);
 }
 
+/* A random exponential value with rate lambda. */
 double dist_ExponentialInv (
 	double lambda)
 {
 	return -log (1 - rng_Uniform ()) / lambda;
 }
 
-
+/* The empirical distribution function of a sorted sample of the size of pt:
+ * 1/n, 2/n, ..., 1. The caller frees it; NULL when memory runs out. */
 double* dist_CDFIncremental (
 	proc_Points *pt)
 {
@@ -227,12 +253,17 @@ double* dist_CDFIncremental (
 			" dist_CDF");
 	int p;
 	double *y = (double*) util_MemMalloc (pt->size * sizeof (double));
-	for (p=0; p<pt->size; p++)
+	if (y == NULL)
+		return NULL;
+	for (p=0; p < (int) pt->size; p++)
 		y[p] = (double) (p + 1) / pt->size;
 	return y;
 }
 
-
+/* Histogram of pt with b buckets of equal width. Writes the bucket centres to x
+ * and half the width to *buck, and adds the points to y, which must hold zeros:
+ * with pdf == ON, y[j] is the number of points in bucket j; otherwise it is the
+ * proportion of points in the buckets up to and including j. */
 void dist_Buckets (
 	proc_Points *pt,
 	int 		b,
@@ -250,7 +281,7 @@ void dist_Buckets (
 
 	min = DBL_MAX;
 	max = -DBL_MAX;
-	for (p=0; p<pt->size; p++) {
+	for (p=0; p < (int) pt->size; p++) {
 		if (pt->points[p] < min)
 			min = pt->points[p];
 		if (pt->points[p] > max)
@@ -264,7 +295,7 @@ void dist_Buckets (
 		x[j] = x[j-1] + *buck;
 	*buck /= 2;
 
-	for (p=0; p<pt->size; p++)
+	for (p=0; p < (int) pt->size; p++)
 		for (j=0; j<b; j++)
 			if (pt->points[p] < x[j] + *buck) {
 				y[j] += 1.0;
@@ -276,7 +307,8 @@ void dist_Buckets (
 			y[j] /= pt->size;
 }
 
-
+/* F statistic of a regression with one variable on pt points, from its R^2; at
+ * the highest verbosity it is also printed. */
 double dist_F (
 	double Rsq,
 	int    pt)
@@ -287,4 +319,3 @@ double dist_F (
 			Rsq, 1 - Rsq, pt - 2, F);
 	return F;
 }
-

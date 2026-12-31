@@ -6,6 +6,11 @@
 
 *TestH* has been written for researchers and for research purposes. With that in mind, the library can be used in a wide array of research fields.
 
+The [user manual](userManual.pdf) covers installation, every function and its
+arguments, the choice of method and parameters, and worked examples in C and
+Python. The programs in [examples](examples) and
+[python/examples](python/examples) come with their expected output.
+
 # Array interface
 
 `testh.h` is the recommended entry point. Its functions work on plain `double`
@@ -189,39 +194,13 @@ Invalid arguments raise `ValueError`. `mle` costs O(n^2) per likelihood
 evaluation (about 0.4 s at n = 4096, minutes at n = 65536). Except for streams, the C core keeps global
 state, so calls must not run concurrently from several threads.
 
-# Minimal Working Example
+# Process interface
 
-Below is a minimal working example showing a *fractional Brownian motion* (fBm) process being generated with a pre-defined target Hurst parameter, which is then transformed to a *fractional Gaussian noise* (fGn) process. Afterwards, the aggregate processes that are needed by the procedure to estimate the Hurst parameter are computed and finally the Variance Time (VT) method is called upon.
-
-```
-#include "proc.h"
-#include "gen.h"
-#include "est.h"
-#include "io.h"
-
-// fBm-SGA
-#define N		100000
-#define H		(double) 0.80
-#define S		16
-
-int main (void) {
-  TestHVerbosity = TestH_HIGH;
-
-  proc_Process *proc = gen_fBmSequentialGenerationAlgorithm (N, H, S, TestH_fBm);
-  proc_FractionalGaussianNoise (proc);
-  
-  proc_ScalesConfig *conf = proc_CreateScalesConfig (TestH_POW, 7, 11, 2);
-  proc_CreateScales (proc, conf);
-  proc_PrintProcess (proc);
-  
-  est_VarianceTime (proc);
-  
-  proc_DeleteProcess (proc);
-  io_PrintDone ();
-  return EXIT_SUCCESS;
-}
-
-```
+The original interface (`proc.h`, `gen.h`, `est.h`) prints a report of every
+step. [examples/process.c](examples/process.c) generates a *fractional Brownian
+motion* (fBm) process, takes its increments, aggregates them and estimates the
+Hurst parameter. It ends the program on invalid arguments; new code should use
+the array interface.
 
 # Building
 
@@ -233,13 +212,15 @@ cmake --build build
 ctest --test-dir build
 ```
 
-This produces the library `libtesth`, the demo program `build/testh_demo` (from `src/test.c`) and the test suite. Useful options:
+This produces the library `libtesth`, the example programs in `build/examples` and the test suite, which also compares the output of the examples with the expected one (`ctest --test-dir build -R example`). Useful options:
 
 * `-DTESTH_SANITIZE=ON` builds with AddressSanitizer and UBSan;
+* `-DTESTH_STRICT=ON` rejects warnings and anything that is not standard C11;
+* `-DTESTH_BUILD_EXAMPLES=OFF` and `-DTESTH_BUILD_TESTS=OFF` leave parts out;
 * `-DBUILD_SHARED_LIBS=ON` builds a shared library;
 * `cmake --install build --prefix <dir>` installs the headers under `include/testh` and a CMake package (`find_package(TestH)`, target `TestH::testh`).
 
-The old `src/Makefile` still works for the demo program.
+`make`, `make check` and `make manual` are shortcuts; the last one rebuilds `userManual.pdf` from `userManual/` with LaTeX.
 
 # Reproducibility
 

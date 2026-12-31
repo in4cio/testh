@@ -1,4 +1,8 @@
-
+/*
+ * Batteries: estimates of many processes, or of one process with several
+ * estimators, printed as a table. They use the R/S and variance-time
+ * estimators.
+ */
 #include "proc.h"
 #include "batt.h"
 #include "io.h"
@@ -14,7 +18,10 @@
 #define EPSILON (double) 1.0e-12
 #define EST 	2
 
-
+/* Accuracy of the estimators on generator g. For each H from h1 to h2 in steps
+ * of inc, generates sim processes of n points and prints, for each estimator,
+ * the mean and the standard deviation of the sim estimates. White noise
+ * (TestH_Gaussian) is only run at H = 0.5. */
 void batt_Generator (
 	gen 	g,
 	int 	n,
@@ -67,6 +74,8 @@ void batt_Generator (
 	e  = (double*) util_MemCalloc (EST, sizeof (double));
 	em = (double*) util_MemCalloc (EST, sizeof (double));
 	es = (double*) util_MemCalloc (EST, sizeof (double));
+	if (e == NULL || em == NULL || es == NULL)
+		goto done;
 
 	for (h=h1; h<h2+EPSILON; h+=inc) {
 		for (j=0; j<EST; j++)
@@ -74,7 +83,12 @@ void batt_Generator (
 
 		for (i=0; i<sim; i++) {
 			pr = gen_GenProc (g, n, h);
-			proc_CreateScales (pr, conf);
+			if (pr != NULL)
+				proc_CreateScales (pr, conf);
+			if (pr == NULL || pr->scales_on != ON) {
+				proc_DeleteProcess (pr);
+				goto done;
+			}
 
 			e[0] = est_RescaledRangeStatistics (pr);
 			e[1] = est_VarianceTime (pr);
@@ -100,6 +114,8 @@ void batt_Generator (
 			break;
 	}
 
+	/* out of memory ends the table early, with the message of util.c */
+done:
 	TestHVerbosity 	= verbbak;
 	TestHPrintPlain = bak1;
 	TestHPrintSep 	= bak2;
@@ -112,7 +128,8 @@ void batt_Generator (
 	util_TimeWr (&c);
 }
 
-
+/* Runs the estimators on one process, which must not have scales yet, and
+ * prints their estimates. */
 void batt_Process (
 	proc_Process 		*pr,
 	proc_ScalesConfig 	*conf)
@@ -126,7 +143,7 @@ void batt_Process (
 	clock_t c;
 	util_TimeIt (&c);
 
-	double *e = (double*) util_MemCalloc (EST, sizeof (double));
+	double e[EST];
 	verb bak1 = TestHVerbosity;
 	int  bak2 = TestHPrintHeader;
 	int  bak3 = TestHPrintSep;
@@ -149,23 +166,20 @@ void batt_Process (
 	TestHPrintHeader = OFF;
 	TestHVerbosity = bak1;
 
-	e[0] = est_RescaledRangeStatistics (pr);
-	fprintf (stdout, "\n");
-	e[1] = est_VarianceTime (pr);
+	if (pr->scales_on == ON) {
+		e[0] = est_RescaledRangeStatistics (pr);
+		fprintf (stdout, "\n");
+		e[1] = est_VarianceTime (pr);
 
-	fprintf (stdout, "\n\t  Results\n\tEst\t H\n");
-	fprintf (stdout, "\t RS\t%.4lf\n", e[0]); 
-	fprintf (stdout, "\t VT\t%.4lf\n", e[1]); 
+		fprintf (stdout, "\n\t  Results\n\tEst\t H\n");
+		fprintf (stdout, "\t RS\t%.4lf\n", e[0]);
+		fprintf (stdout, "\t VT\t%.4lf\n", e[1]);
+	}
 
 	TestHPrintHeader = bak2;
 	TestHPrintSep 	 = bak3;
 	TestHPrintMemCPU = bak4;
 	TestHPrintPlain  = bak5;
 
-	long int mem = sizeof (e) * EST;
-	util_MemWr (mem);
-	util_MemFree (e);
 	util_TimeWr (&c);
 }
-
-

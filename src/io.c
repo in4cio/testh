@@ -1,4 +1,6 @@
-
+/*
+ * Printing, errors, checks of arguments, and text files of numbers.
+ */
 #include "io.h"
 #include "util.h"
 
@@ -11,12 +13,11 @@
 #include <errno.h>
 
 
-#define TESTH_err (format, ...) \
-	fprintf (stderr, "%s:%d: " format, __FILE__, __LINE__, __VA_ARGS__)
+/* longest number, in characters, that io_FileGetNum keeps in full */
+#define IO_NUM_MAX 512
 
-// printf ("%s", strerror (errno));
-// cpp -dM /usr/include/errno.h | grep 'define E' | sort -n -k 3
-
+/* What the process interface prints; see io.h for the levels. The array
+ * interface (testh.h) sets TestHVerbosity to TestH_NONE during each call. */
 verb TestHVerbosity	  = TestH_MEDIUM;
 int  TestHPrintPlain  = OFF;
 int  TestHPrintSep    = ON;
@@ -25,12 +26,10 @@ int  TestHPrintMemCPU = OFF;
 int  TestHEstPrintH   = ON;
 int  TestHEstWrToFile = OFF;
 
-// another global parameter to turn on or off regression 
-// at end of estimation, for example?
-// more for other
+/* Printouts */
 
-	// Printouts
-void io_PrintTestH ()
+/* Summary of the process interface. */
+void io_PrintTestH (void)
 {
 	if (TestHVerbosity > TestH_NONE && TestHPrintPlain == OFF) {
 		io_PrintSep ();
@@ -89,24 +88,33 @@ void io_PrintTestH ()
 	}
 }
 
-void io_PrintInit (params, argv)
-	const char *params;
-	const char *argv;
+/* The usage line params, the program argv, and where it runs. */
+void io_PrintInit (
+	const char *params,
+	const char *argv)
 {
 	if (TestHVerbosity > TestH_NONE && TestHPrintPlain == OFF) {
 		fprintf (stdout, "\n Usage: %s\n\n", params);
-		fprintf (stdout, "\thost: %s\n", util_GetHostname ());
-		fprintf (stdout, "\tuser: %s\n", util_GetUsername ());
-		fprintf (stdout, "\t cwd: %s\n", util_GetCwd ());
+		char *host = util_GetHostname (), *cwd = util_GetCwd ();
+		const char *user = util_GetUsername (); /* not ours to free */
+		fprintf (stdout, "\thost: %s\n", host ? host : "unknown");
+		fprintf (stdout, "\tuser: %s\n", user ? user : "unknown");
+		fprintf (stdout, "\t cwd: %s\n", cwd ? cwd : "unknown");
+		free (host);
+		free (cwd);
 		fprintf (stdout, "\t bin: %s\n\n", argv);
 	}
 }
-void io_PrintDone () 
+
+/* The last line of a program. */
+void io_PrintDone (void) 
 {
 	if (TestHVerbosity > TestH_NONE && TestHPrintPlain == OFF)
 		fprintf (stdout, "\n\n done!\n\n");
 }
-void io_PrintSep () 
+
+/* A line between parts of the output. */
+void io_PrintSep (void) 
 {
 	if (TestHVerbosity > TestH_NONE && 
 		TestHPrintSep == ON && TestHPrintPlain == OFF)
@@ -136,64 +144,20 @@ void io_PrintErr (
 	const char *format,
 	...)
 {
-	// if (TestHVerbosity > TestH_NONE) {
-		va_list args;
-		va_start (args, format);
-		fprintf (stderr, "\n[!] %sERROR%s %d: %s\n", 
-			CRED_ORANGE, CRESET, err, strerror (err)); // perror
-		fprintf (stderr, "%s:%d: ", __FILE__, __LINE__);
-		vfprintf (stderr, format, args);
-		va_end (args);
-		fprintf (stderr, "\n\n");
-	// }
+	/* fatal: always printed. Only for invalid arguments and for files that
+	 * cannot be read or written, never for lack of memory */
+	va_list args;
+	va_start (args, format);
+	fprintf (stderr, "\n[!] %sERROR%s %d: %s\n",
+		CRED_ORANGE, CRESET, err, strerror (err));
+	fprintf (stderr, "%s:%d: ", __FILE__, __LINE__);
+	vfprintf (stderr, format, args);
+	va_end (args);
+	fprintf (stderr, "\n\n");
 	exit (EXIT_FAILURE);
 }
 
-void io_PrintBits (
-	unsigned long x, 
-	int k)
-{
-/* void bits (unsigned long long i) {
-	fprintf (stdout, "\n\t%llu (%lu) = ", i, sizeof (i) * 8);
-	int c = 0;
-	// unsigned long long mask = 0x8000000000000000L; // 8 bytes
-	unsigned long long mask = 0x80000000L; // 4 bytes
-	for (; mask != 0x00;) {
-    	fprintf (stdout, "%c", !!(mask & i) + '0');
-    	mask >>= 1;
-	    if (!(++c % 4))
-	    	fprintf (stdout, " ");
-	}
-	fprintf (stdout, "\n\n");
-} */
-
-/*    int i, n = CHAR_BIT * sizeof (unsigned long);
-   unsigned long mask = (unsigned long) 1 << (n - 1);
-   int spaces;
-   lebool flag = FALSE;
-
-   if (k > 0) {
-      spaces = k - n;
-      for (i = 0; i < spaces; i++)
-         printf (" ");
-   }
-   for (i = 0; i < n; i++) {
-      if (x & mask) {
-         printf ("1");
-         flag = TRUE;
-      } else if (flag)
-         printf ("0");
-      else
-         printf (" ");
-      mask >>= 1;
-   }
-   if (k < 0) {
-      spaces = -k - n;
-      for (i = 0; i < spaces; i++)
-         printf (" ");
-   } */
-}
-
+/* OK if h is in [0, 1), ERR otherwise. */
 int io_CheckH (
 	double h)
 {
@@ -202,12 +166,14 @@ int io_CheckH (
 		: OK; 
 }
 
+/* 1 if num is a power of two, 0 otherwise. */
 int io_CheckPowerOfTwo (
 	int num)
 {
 	return (num != 0) && ((num & (num - 1)) == 0);        
 }
 
+/* The largest e with b^e <= num, up to rounding. */
 int io_PowerOfExp (
 	int num,
 	int b)
@@ -218,6 +184,7 @@ int io_PowerOfExp (
 	return (int) (log (num) / log (b));
 }
 
+/* OK if num is a power of b, 0 otherwise. */
 int io_CheckPowerOf (
 	int num,
 	int b)
@@ -242,7 +209,7 @@ int io_CheckPowerOf (
 		return 0;
 }
 
-
+/* fopen and fclose that end the program when they fail. */
 FILE* io_FileOpen (
 	const char *path,
 	const char *mode)
@@ -264,12 +231,16 @@ void io_FileClose (
 			io_PrintErr (errno, "fclose failed closing %s in"
 				" io_FileClose", path);
 }
+
+/* Creates an empty file, or empties the one that is there. */
 void io_FileClean (
 	const char *path)
 {
 	FILE *f = io_FileOpen (path, "w");
 	io_FileClose (path, f);
 }
+
+/* The number of newlines from the position of f to the end. */
 int io_FileLines (
 	FILE *f)
 {
@@ -283,6 +254,9 @@ int io_FileLines (
 	}
 	return l;
 }
+
+/* How many numbers the next line of f has, for a file of columns read with
+ * io_FileGetNum. */
 int io_FileColumns (
 	FILE *f)
 {
@@ -306,63 +280,50 @@ int io_FileGetNum (
 	double 	*p,
 	gen 	g)
 {
+	/*
+	 * Reads the next number into p, whatever separates it from the previous
+	 * one. A number is digits with at most one decimal separator, a point or
+	 * a comma, and a minus sign somewhere before them; there is no exponent.
+	 * Only a number followed by another character is recognised, so the last
+	 * line of a file must end in a newline. Returns TestH_RFM for the last
+	 * number of a line when g is TestH_RFM, OK for any other number, and EOF
+	 * when there are no more.
+	 */
 	if (f == NULL || p == NULL)
 		io_PrintErr (ERR, "invalid FILE or double pointer (NULL) in"
 			" io_FileGetNum");
 
-	int s, m, d, dd, ch;
-	char *str = NULL;
-	s = m = d = dd = ch = 0;
-	
-	while (EOF != (ch = fgetc(f))) {
-		// fprintf (stdout, " [%c, %d] %d\n", ch, ch, s);
+	char str[IO_NUM_MAX + 1];
+	/* length so far; minus sign seen; separator seen; separator stored */
+	int s = 0, minus = 0, point = 0, stored = 0, ch;
+
+	while (EOF != (ch = fgetc (f))) {
 		if (ch == '-')
-			m = 1;
-		else if ((ch == '.' || ch == ',') && d != 1) {
+			minus = 1;
+		else if ((ch == '.' || ch == ',') && !point) {
 			if (s > 0)
-				d = 1;
+				point = 1;
 		}
-		else {
-			if (isdigit (ch)) {
-				if (s == 0) {
-					if (m == 1) {
-						s = 2;
-						str = (char*) realloc (str, s * sizeof (char));
-						str[0] = '-';
-						str[1] = ch;
-					} else {
-						str = (char*) realloc (str, ++s * sizeof (char));
-						str[0] = ch;
-					}
-				} else if (d == 1 && dd == 0) {
-					s += 2;
-					str = (char*) realloc (str, s * sizeof (char));
-					str[s-2] = '.';
-					str[s-1] = ch;
-					dd = 1;
-				} else {
-					str = (char*) realloc (str, ++s * sizeof (char));
-					str[s-1] = ch;
-				}
-			} else {
-				if (s == 0)
-					continue;
-				str = (char*) realloc (str, (s + 1) * sizeof (char));
-				str[s] = '\0';
-				*p = atof (str);
-				free (str);
-				/* if (g == TestH_RFM && 
-					s != 0 && ch == ' ')
-					return TestH_RFM; */
-				if (g == TestH_RFM && 
-					s != 0 && ch == '\n')
-					return TestH_RFM;
-				return OK;
+		else if (isdigit (ch)) {
+			if (s == 0 && minus)
+				str[s++] = '-';
+			if (point && !stored && s < IO_NUM_MAX) {
+				str[s++] = '.';
+				stored = 1;
 			}
+			if (s < IO_NUM_MAX)
+				str[s++] = (char) ch;
+		}
+		else if (s > 0) {
+			str[s] = '\0';
+			*p = atof (str);
+			return g == TestH_RFM && ch == '\n' ? TestH_RFM : OK;
 		}
 	}
 	return EOF;
 }
+
+/* Writes the line "d1 d2" to a file; mode is "a" to append or "w" to start again. */
 void io_FileWr (
 	const char 		*path,
 	const char 		*mode,

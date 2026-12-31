@@ -24,9 +24,9 @@ jobs:
       - name: Configure
         run: |
           if [ "${{ matrix.config }}" = sanitize ]; then
-            cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DTESTH_SANITIZE=ON
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DTESTH_SANITIZE=ON -DTESTH_STRICT=ON
           else
-            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTESTH_STRICT=ON
           fi
       - name: Build
         run: cmake --build build --parallel

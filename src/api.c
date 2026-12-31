@@ -1,9 +1,11 @@
 /*
  * Array-based interface (testh.h) on top of the proc_Process implementation.
  *
- * Each call validates its arguments first, so that the legacy code paths,
- * which exit on bad input, are only reached with input they accept. Output
- * is switched off for the duration of the call.
+ * Each call validates its arguments first, so that the process interface,
+ * which ends the program on invalid arguments, is only reached with input it
+ * accepts. When memory runs out, the process interface returns NULL, NAN or a
+ * process without scales, and util_MemHasFailed tells that this was the
+ * reason. Output is switched off for the duration of the call.
  */
 #include "testh.h"
 #include "gauss.h"
@@ -19,6 +21,7 @@
 #include "io.h"
 #include "rng.h"
 #include "stat.h"
+#include "util.h"
 
 #include <limits.h>
 #include <math.h>
@@ -272,6 +275,7 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 	th_quiet q = th_Silence ();
 	proc_Process *pr = NULL;
 	int ni = (int) n;
+	util_MemClearFailed ();
 	rng_Seed (seed);
 	switch (g) {
 		case TH_GEN_GAUSSIAN:     pr = gen_Gaussian (ni, s); break;
@@ -286,7 +290,7 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 	th_Restore (q);
 
 	if (pr == NULL)
-		return TH_ENOMEM;
+		return util_MemHasFailed () ? TH_ENOMEM : TH_EFAILED;
 	memcpy (out, pr->points->points, n * sizeof (double));
 	proc_DeleteProcess (pr);
 	return TH_OK;
@@ -436,14 +440,16 @@ static th_status th_EstimateAny (th_estimator e, const double *x, size_t n,
 	}
 
 	th_quiet q = th_Silence ();
+	util_MemClearFailed ();
 	proc_Process *pr = proc_CreateProcess (th_estimator_name (e), buf,
 		NULL, (int) len, s);
 	free (buf);
 	proc_ScalesConfig *conf = proc_CreateScalesConfig (TestH_POW, smin, smax, 2);
-	proc_CreateScales (pr, conf);
+	if (pr != NULL && conf != NULL)
+		proc_CreateScales (pr, conf);
 
 	double h = NAN;
-	switch (e) {
+	if (!util_MemHasFailed ()) switch (e) {
 		case TH_EST_RS:          h = est_RescaledRangeStatisticsFit (pr, ll); break;
 		case TH_EST_VT:          h = est_VarianceTimeFit (pr, ll); break;
 		case TH_EST_AMT:         h = est_AbsoluteMomentsTimeFit (pr, o.moment, ll); break;
@@ -456,9 +462,12 @@ static th_status th_EstimateAny (th_estimator e, const double *x, size_t n,
 	}
 	th_Restore (q);
 	proc_DeleteProcess (pr);
-	free (conf->scales);
+	if (conf != NULL)
+		free (conf->scales);
 	free (conf);
 
+	if (util_MemHasFailed ())
+		return TH_ENOMEM;
 	if (!isfinite (h))
 		return TH_EFAILED;
 	res->h = h;

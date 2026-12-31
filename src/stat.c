@@ -1,4 +1,7 @@
-
+/*
+ * Moments, autocovariance and goodness-of-fit tests of a set of points. The
+ * functions that return void store their result in the proc_Points structure.
+ */
 #include "proc.h"
 #include "stat.h"
 #include "io.h"
@@ -11,7 +14,7 @@
 #include <float.h>
 #include <time.h>
 
-
+/* Mean of the points, in pt->mean. */
 void stat_Mean (
 	proc_Points *pt)
 {
@@ -20,11 +23,13 @@ void stat_Mean (
 			" stat_Mean");
 	int p;
 	double sum;
-	for (p=0, sum=0.0; p<pt->size; p++)
+	for (p=0, sum=0.0; p < (int) pt->size; p++)
 		sum += pt->points[p];
 	pt->mean = (double) sum / pt->size;
 }
 
+/* Absolute central moment of order e, the mean of |x - mean|^e, in pt->amt; also
+ * sets pt->mean and pt->moment. */
 void stat_AbsoluteMomentsTime (
 	proc_Points *pt,
 	int 		e)
@@ -35,12 +40,13 @@ void stat_AbsoluteMomentsTime (
 	int p;
 	long double sum;
 	stat_Mean (pt);
-	for (p=0, sum=0.0; p<pt->size; p++)
+	for (p=0, sum=0.0; p < (int) pt->size; p++)
 		sum += pow (fabs (pt->points[p] - pt->mean), e);
 	pt->amt = (double) sum / (double) pt->size;
 	pt->moment = e;
 }
 
+/* Variance (divisor n), in pt->amt. */
 void stat_Variance (
 	proc_Points *pt)
 {
@@ -50,6 +56,7 @@ void stat_Variance (
 	stat_AbsoluteMomentsTime (pt, 2);
 }
 
+/* Standard deviation (divisor n), in pt->stdDev. */
 void stat_StdDeviation (
 	proc_Points *pt)
 {
@@ -60,6 +67,7 @@ void stat_StdDeviation (
 	pt->stdDev = (double) sqrt (pt->amt);
 }
 
+/* Smallest and largest point. */
 double stat_Min (
 	proc_Points *pt)
 {
@@ -68,7 +76,7 @@ double stat_Min (
 			" stat_Min");
 	int p;
 	double min = pt->points[0];
-	for (p=1; p<pt->size; p++)
+	for (p=1; p < (int) pt->size; p++)
 		if (pt->points[p] < min)
 			min = pt->points[p];
 	return min;
@@ -81,12 +89,14 @@ double stat_Max (
 			" stat_Max");
 	int p;
 	double max = pt->points[0];
-	for (p=1; p<pt->size; p++)
+	for (p=1; p < (int) pt->size; p++)
 		if (pt->points[p] > max)
 			max = pt->points[p];
 	return max;
 }
 
+/* Autocovariance at lag k, not divided by the number of points: it is meant for
+ * ratios such as the autocorrelation. */
 double stat_Autovariance (
 	proc_Points *pt,
 	int 		k)
@@ -97,12 +107,13 @@ double stat_Autovariance (
 	int p;
 	double sum;
 	stat_Mean (pt);
-	for (p=0, sum=0.0; p<pt->size-k; p++)
+	for (p=0, sum=0.0; p < (int) pt->size-k; p++)
 		sum += (pt->points[p] - pt->mean) * 
 			(pt->points[p + k] - pt->mean);
-	return sum; // / (pt->size - k);
+	return sum;
 }
 
+/* Autocovariance at lag k of fGn with unit variance and Hurst parameter h. */
 double stat_Covariance (
 	int 	k,
 	double 	h)
@@ -113,7 +124,9 @@ double stat_Covariance (
 		return (pow (k-1, 2*h) - 2 * pow (k, 2*h) + pow (k+1, 2*h)) / 2;
 }
 
-// http://shadow.eas.gatech.edu/~jean/paleo/Meko_Autocorrelation.pdf page 2
+
+/* Prints the sample autocorrelation of pr at lags kmin to kmax beside that of
+ * fGn with Hurst parameter h. */
 void stat_Autocorrelation (
 	proc_Process 	*pr,
 	int 			kmin,
@@ -123,7 +136,7 @@ void stat_Autocorrelation (
 	if (pr == NULL || pr->points == NULL ||
 		proc_CheckPoints (pr->points) == ERR || 
 		pr->points->typeOfSignal != TestH_fGn ||
-		kmin <= 0 || kmin <= 0 || kmin >= kmax)
+		kmin <= 0 || kmin >= kmax)
 		io_PrintErr (ERR, "invalid parameters in"
 			" stat_Autocorrelation");
 	
@@ -152,11 +165,15 @@ void stat_Autocorrelation (
 	util_TimeWr (&c);
 }
 
+/* the goodness-of-fit tests: level, buckets of each, terms of the KS series */
 #define SIGNIF_LEVEL	0.05
 #define BINS1 			10
 #define BINS2 			20
 #define KS_MAX_K 		100
 
+/* Kolmogorov-Smirnov test of the points against distribution d with the standard
+ * parameters of dist_CDFProb, on BINS2 buckets. Prints the p-value, from the
+ * first KS_MAX_K terms of the limiting distribution. */
 void stat_GOFKolmogorovSmirnov (
 	proc_Points *pt, 
 	dist 		d)
@@ -180,9 +197,12 @@ void stat_GOFKolmogorovSmirnov (
 
 	x = (double*) util_MemMalloc (BINS2 * sizeof (double));
 	y = (double*) util_MemCalloc (BINS2, sizeof (double));
+	if (x == NULL || y == NULL) {
+		util_MemFree (x);
+		util_MemFree (y);
+		return;
+	}
 	dist_Buckets (pt, BINS2, x, y, &buck, OFF);
-	// x = pt->points;
-	// y = dist_CDFIncremental (pt);
 
 	for (p=0; p<BINS2; p++) {
 		prob = dist_CDFProb (d, x[p]);
@@ -190,6 +210,8 @@ void stat_GOFKolmogorovSmirnov (
 			sup = fabs (y[p] - prob);
 	}
 	sup *= sqrt (BINS2);
+	util_MemFree (x);
+	util_MemFree (y);
 
 	int k;
 	double P, sum;
@@ -209,6 +231,8 @@ void stat_GOFKolmogorovSmirnov (
 	}
 }
 
+/* Chi-square test of the points against distribution d, on BINS1 buckets of equal
+ * width. Prints the p-value. */
 void stat_GOFChiSquare (
 	proc_Points *pt, 
 	dist 		d)
@@ -232,6 +256,11 @@ void stat_GOFChiSquare (
 
 	x = (double*) util_MemMalloc (BINS1 * sizeof (double));
 	y = (double*) util_MemCalloc (BINS1, sizeof (double));
+	if (x == NULL || y == NULL) {
+		util_MemFree (x);
+		util_MemFree (y);
+		return;
+	}
 	dist_Buckets (pt, BINS1, x, y, &buck, ON);
 
 	for (p=0, chsq=0.0; p<BINS1; p++) {
@@ -243,6 +272,7 @@ void stat_GOFChiSquare (
 	}
 
 	P = func_gammq (0.5 * (BINS1 - 1), 0.5 * chsq);
+	util_MemFree (x);
+	util_MemFree (y);
 	fprintf (stdout, "\n\tp-value:\t%.30lf\n", P);
 }
-
