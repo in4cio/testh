@@ -128,8 +128,9 @@ def generate(
     levels : levels of ``fbm-sga`` (a power of two) and ``3spg``.
     phi, theta : AR(1) and MA(1) coefficients of ``arfima``; d = h - 1/2.
     msc_lags : number of single past values ``msc`` conditions on (1..64).
-    msc_window_log2 : ``msc`` block summaries cover the last 2**w values;
-        0 (the default) covers the whole past.
+    msc_window_log2 : ``msc`` block summaries cover the last 2**w values,
+        or up to twice as many if ``msc_lags`` is not a power of two; 0 (the
+        default) covers the whole past.
     """
     seed = _seed(seed)
     if n < 1:
@@ -163,8 +164,8 @@ class Stream:
         ``fbm-sga`` starts afresh, independent of the past, every 2**levels
         values. The default is 32; :func:`generate` uses 16.
     msc_window_log2 : ``msc`` looks back over the last 2**w values, which it
-        keeps in memory (8 MB for the default, 20), and loses correlation
-        gradually beyond them. It cannot be 0, the whole past.
+        keeps in memory (8 MB for the default, 20). Beyond them its
+        correlation decays much faster than that of fGn. It cannot be 0, the whole past.
     """
 
     def __init__(

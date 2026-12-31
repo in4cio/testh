@@ -24,7 +24,7 @@ estimates should not depend on m. Davies-Harte is the control.
   0.003 at every m and H).
 - **arfima** (phi = theta = 0): whittle bias +0.116 at H = 0.1 and -0.068 at
   H = 0.9 for m = 1, shrinking with m (below 0.01 for H >= 0.3 from m = 16);
-  local-whittle unbiased at every m. This is the behaviour expected of an
+  local-whittle within 0.014 of H at every m. This is the behaviour expected of an
   asymptotically self-similar model.
 - **fbm-sga**: whittle reads 0.026 to 0.083 low for H = 0.6 to 0.9, and the
   bias does not shrink with m. The Haar wavelet estimator sees no bias
@@ -63,7 +63,10 @@ the data of Figure 3 of the paper. Each line of the study is one call:
     # whittle reference, 50 series per H
     testh_aggregation davies-harte 0.05 65536 50 1 1,2,4,8,16,32,3,5,6,7,12,24 whittle
 
-Largest distance from the davies-harte mean (power-of-two / other scales):
+Largest distance from the davies-harte mean, averaged over the six block sizes
+of each kind (power-of-two / other scales). A single block size can differ more:
+for msc under whittle, up to 0.017 (H = 0.05, m = 7), and its largest whittle bias
+on this grid is 0.018:
 
 | estimator | msc | fbm-sga | 3spg |
 | --- | --- | --- | --- |
