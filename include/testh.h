@@ -40,7 +40,8 @@ typedef enum {
 
 typedef enum {
 	TH_GEN_GAUSSIAN = 0,       /* white noise, H = 0.5 (h is ignored) */
-	TH_GEN_RENEWAL = 1,        /* aggregated Pareto on/off sources, 0.5 < H < 1 */
+	TH_GEN_RENEWAL = 1,        /* aggregated Pareto on/off sources, 0.5 < H < 1,
+	                            * O(n * sources) */
 	TH_GEN_FBM_SGA = 2,        /* fBm sequential generation algorithm, 0.5 <= H < 1 */
 	TH_GEN_3SPG = 3,           /* simple self-similar sequences generator */
 	TH_GEN_HOSKING = 4,        /* exact, Durbin-Levinson, O(n^2) */
@@ -50,7 +51,8 @@ typedef enum {
 	                            * (about 10 s at n = 4096): a reference */
 	TH_GEN_ARFIMA = 8,         /* ARFIMA(1, d, 1) with d = h - 1/2 */
 	TH_GEN_MSC = 9             /* multiscale conditional (src/msc.c):
-	                            * sequential, any H, O(n (q + log n)) */
+	                            * approximate, sequential, any H,
+	                            * O(n (q + log n)) */
 } th_generator;
 
 typedef enum {
@@ -68,6 +70,7 @@ typedef enum {
 	TH_EST_GPH = 11,           /* Geweke-Porter-Hudak log-periodogram regression; gives SE */
 	TH_EST_WAVELET = 12,       /* Abry-Veitch wavelet regression; gives SE */
 	TH_EST_MLE = 13            /* exact Gaussian maximum likelihood, fGn model,
+	                            * scale profiled, sample mean removed first,
 	                            * O(n^2) per likelihood (about 0.4 s at n = 4096);
 	                            * gives SE */
 } th_estimator;
@@ -76,11 +79,14 @@ typedef struct {
 	int renewal_sources;       /* TH_GEN_RENEWAL: number of on/off sources */
 	int levels;                /* TH_GEN_FBM_SGA (power of two) and TH_GEN_3SPG,
 	                            * at most 32 */
-	double arfima_phi;         /* TH_GEN_ARFIMA: AR(1) coefficient, |phi| < 1 */
+	double arfima_phi;         /* TH_GEN_ARFIMA: AR(1) coefficient, |phi| < 1;
+	                            * the burn-in makes phi^steps < 1e-12, with at
+	                            * most 10^6 steps (reached for |phi| > 0.99997) */
 	double arfima_theta;       /* TH_GEN_ARFIMA: MA(1) coefficient, |theta| < 1 */
 	int msc_lags;              /* TH_GEN_MSC: single past values conditioned on, q */
-	int msc_window_log2;       /* TH_GEN_MSC: blocks cover the last 2^w values;
-	                            * 0 covers the whole past */
+	int msc_window_log2;       /* TH_GEN_MSC: blocks cover the last 2^w values,
+	                            * or up to twice as many if q is not a power of
+	                            * two; 0 covers the whole past */
 } th_gen_options;
 
 typedef struct {
@@ -161,8 +167,9 @@ int th_generator_can_stream (th_generator g);
  * Defaults for a stream: as th_gen_default_options, but with 32 levels and an
  * MSC window of 2^20 values. TH_GEN_FBM_SGA starts afresh, independent of the
  * past, every 2^levels values. TH_GEN_MSC keeps the window in memory (8 MB by
- * default) and loses correlation gradually beyond it; a stream cannot cover
- * the whole past, so msc_window_log2 = 0 returns TH_EINVAL.
+ * default) and converges to a stationary process whose correlation beyond the
+ * window decays much faster than that of fGn; a stream cannot cover the whole
+ * past, so msc_window_log2 = 0 returns TH_EINVAL.
  */
 th_gen_options th_stream_default_options (void);
 

@@ -14,6 +14,7 @@
 #include "rng.h"
 #include "io.h"
 #include "func.h"
+#include "gauss.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -456,7 +457,8 @@ proc_Process* gen_AggRenewal (
 	if (agg == NULL)
 		return NULL;
 
-	/* fill each source's on periods directly: O(N + number of periods) */
+	/* fill each source's on periods directly: O(N ren), since every source is
+	 * on for about half of the N steps */
 	for (s=0; s<ren; s++) {
 		int on = rng_Uniform () < 0.5;
 		for (t=0; t<N; ) {
@@ -889,9 +891,15 @@ proc_Process* gen_DaviesHart (
 	 * embedded in an M x M circulant with M the smallest power of two
 	 * >= 2(N - 1), whose eigenvalues are the FFT of its first row. A complex
 	 * Gaussian vector scaled by sqrt(eigenvalue / M) is transformed back, and
-	 * its first N real values are exact fGn. The eigenvalues of this
-	 * embedding are non-negative for fGn for every H in (0, 1) (Craigmile,
-	 * 2003); a negative one beyond rounding is reported as an error.
+	 * its first N real values are exact fGn, up to rounding. The eigenvalues
+	 * of this embedding are non-negative for fGn for every H in (0, 1) (Perrin
+	 * et al., 2002). Rounding can still make some of them negative, because
+	 * stat_Covariance subtracts nearly equal numbers at large lags, which
+	 * matters for long series with large H. In that case the eigenvalues are
+	 * computed again from gauss_FgnCovariance, which is accurate at every lag.
+	 * The first computation is kept so that every series that it can generate
+	 * stays the same for a given seed. An eigenvalue that is negative beyond
+	 * rounding after the second one is reported as an error.
 	 */
 	if (N <= 0 || (sig != TestH_fGn && sig != TestH_fBm) ||
 		io_CheckH (H) == ERR)
@@ -920,33 +928,41 @@ proc_Process* gen_DaviesHart (
 		return NULL;
 	}
 
-	/* first row of the circulant: gamma(0..M/2), then mirrored */
-	for (i=0; i<=half; i++)
-		w[i].real = stat_Covariance ((int) i, H);
-	for (i=half+1; i<M; i++)
-		w[i].real = w[M - i].real;
-
-	func_FastFourierTransform (w, (int) M, tmp);
-
-	double lmax = 0.0;
-	for (i=0; i<M; i++)
-		if (w[i].real > lmax)
-			lmax = w[i].real;
-	for (i=0; i<M; i++) {
-		double l = w[i].real;
-		if (l < 0.0) {
-			if (l < -1e-10 * lmax) {
-				io_PrintError (ERR, "negative eigenvalue %g in"
-					" gen_DaviesHart (H = %g, N = %d)", l, H, N);
-				util_MemFree (w);
-				util_MemFree (tmp);
-				util_MemFree (points);
-				return NULL;
-			}
-			l = 0.0;
+	double lmin, lmax;
+	int accurate;
+	for (accurate=0; accurate<2; accurate++) {
+		/* first row of the circulant: gamma(0..M/2), then mirrored */
+		for (i=0; i<=half; i++) {
+			w[i].real = accurate ? gauss_FgnCovariance ((size_t) i, H) :
+				stat_Covariance ((int) i, H);
+			w[i].imag = 0.0;
 		}
-		w[i].real = l;
+		for (i=half+1; i<M; i++)
+			w[i] = w[M - i];
+
+		func_FastFourierTransform (w, (int) M, tmp);
+
+		lmin = lmax = 0.0;
+		for (i=0; i<M; i++) {
+			if (w[i].real > lmax)
+				lmax = w[i].real;
+			if (w[i].real < lmin)
+				lmin = w[i].real;
+		}
+		if (lmin >= -1e-10 * lmax)
+			break;
 	}
+	if (accurate == 2) {
+		io_PrintError (ERR, "negative eigenvalue %g in"
+			" gen_DaviesHart (H = %g, N = %d)", lmin, H, N);
+		util_MemFree (w);
+		util_MemFree (tmp);
+		util_MemFree (points);
+		return NULL;
+	}
+	for (i=0; i<M; i++)
+		if (w[i].real < 0.0)
+			w[i].real = 0.0;
 
 	/* Hermitian-symmetric complex Gaussian vector with variances lambda / M */
 	double l0 = w[0].real, lh = w[half].real;

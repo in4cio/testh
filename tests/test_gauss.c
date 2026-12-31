@@ -95,6 +95,50 @@ int main (void)
 		}
 	}
 
+	/* the autocovariance of fGn keeps its digits at large lags; the values
+	 * were calculated with 60 decimal digits */
+	{
+		static const struct { size_t k; double h, value; } ref[] = {
+			{ 0, 0.8, 1.0 },
+			{ 1, 0.95, 0.86606598307361482 },
+			{ 16, 0.3, -0.0024767886386288431 },
+			{ 1000, 0.95, 0.4285150886793736 },
+			{ 1048576, 0.95, 0.21375000000000177 },
+			{ 1048576, 0.3, -4.4703483581554351e-10 },
+			{ 100000000, 0.9999, 0.99602376508828427 }
+		};
+		for (k=0; k<(int) (sizeof ref / sizeof ref[0]); k++)
+			CHECK_NEAR (gauss_FgnCovariance (ref[k].k, ref[k].h) / ref[k].value,
+				1.0, 1e-11);
+		for (k=2; k<200; k++)
+			CHECK_NEAR (gauss_FgnCovariance ((size_t) k, 0.7),
+				stat_Covariance (k, 0.7), 1e-12);
+	}
+
+	/* long series with large H, for which rounding in the autocovariance once
+	 * made eigenvalues of the embedding negative. The mean of (x_t+1 - x_t)^2
+	 * is 2 (1 - gamma (1)), and varies little in series this long. */
+	{
+		static const struct { size_t n; double h; } cs[] = {
+			{ 65536, 0.9999 }, { 1 << 20, 0.98 }, { 1 << 21, 0.95 }
+		};
+		double *xl = malloc (((size_t) 1 << 21) * sizeof (double));
+		size_t t;
+		CHECK (xl != NULL);
+		for (k=0; k<3 && xl != NULL; k++) {
+			double s = 0.0, want = 2.0 * (1.0 - stat_Covariance (1, cs[k].h));
+			th_status st = th_generate (TH_GEN_DAVIES_HARTE, cs[k].h, cs[k].n,
+				TH_FGN, 1, NULL, xl);
+			CHECK (st == TH_OK);
+			if (st != TH_OK)
+				continue;
+			for (t=1; t<cs[k].n; t++)
+				s += (xl[t] - xl[t-1]) * (xl[t] - xl[t-1]);
+			CHECK_NEAR (s / (double) (cs[k].n - 1) / want, 1.0, 0.03);
+		}
+		free (xl);
+	}
+
 	CHECK (gauss_EmbedSize (1) == 2);
 	CHECK (gauss_EmbedSize (2) == 2);
 	CHECK (gauss_EmbedSize (3) == 4);

@@ -169,6 +169,24 @@ int gauss_Cholesky (const double *acov, size_t n, double *out)
 	return GAUSS_OK;
 }
 
+double gauss_FgnCovariance (size_t k, double h)
+{
+	const double a = 2.0 * h;
+	int j;
+	if (k < 16)
+		return stat_Covariance ((int) k, h);
+
+	/* ((k+1)^a - 2 k^a + (k-1)^a) / 2 = k^a sum_{j>=1} C(a, 2j) k^(-2j), by
+	 * the binomial series; each term is less than 1/256 of the one before */
+	const double x = 1.0 / ((double) k * (double) k);
+	double term = 0.5 * a * (a - 1.0), sum = term;
+	for (j=2; j<=8; j++) {
+		term *= (a - 2 * j + 2) * (a - 2 * j + 1) / ((2.0 * j - 1.0) * 2.0 * j) * x;
+		sum += term;
+	}
+	return pow ((double) k, a - 2.0) * sum;
+}
+
 void gauss_ArfimaAcov (double d, size_t m, double *acov)
 {
 	/* gamma(0) = Gamma(1 - 2d) / Gamma(1 - d)^2,

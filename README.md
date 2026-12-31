@@ -61,7 +61,7 @@ Methods available through `testh.h`:
 | `TH_GEN_DAVIES_HARTE` exact circulant embedding | `TH_EST_DFA` detrended fluctuation analysis |
 | `TH_GEN_CHOLESKY` exact, dense Cholesky | `TH_EST_PERIODOGRAM` periodogram slope |
 | `TH_GEN_ARFIMA` ARFIMA(1, d, 1) | `TH_EST_WHITTLE` Whittle (SE) |
-| `TH_GEN_MSC` multiscale conditional (new, any H, linear time) | `TH_EST_LOCAL_WHITTLE` local Whittle (SE) |
+| `TH_GEN_MSC` multiscale conditional (new, approximate, any H, O(n log n)) | `TH_EST_LOCAL_WHITTLE` local Whittle (SE) |
 | | `TH_EST_GPH` Geweke-Porter-Hudak (SE) |
 | | `TH_EST_WAVELET` Abry-Veitch (SE) |
 | | `TH_EST_MLE` exact Gaussian likelihood (SE) |
@@ -95,8 +95,15 @@ more than the defaults of `th_generate` in one case and less in the other:
   of 16. fBm-SGA starts afresh, independent of the past, every 2^levels values:
   about 4.3 billion instead of 65,536.
 - `TH_GEN_MSC` looks back over the last 2^20 values instead of the whole past. It
-  keeps them in memory (8 MB), and correlation fades gradually beyond them. Set
-  `msc_window_log2` for another window; 0, the whole past, is refused.
+  keeps them in memory (8 MB), and beyond them its correlation decays much faster
+  than that of fGn, so choose a window several times longer than the scales of
+  interest. Set `msc_window_log2` for another window; 0, the whole past, is refused.
+
+`TH_GEN_MSC` is approximate. Its variance and autocorrelation are close to those of
+fGn, but small errors add up in long sums: the variance of the sum of 4096 values
+is 1.50 times that of fGn at H = 0.1 and 0.90 times at H = 0.8. The ratio changes
+little with the length of the sum, so the estimates of H are only slightly affected. The
+[user manual](userManual.pdf) has a table of these errors.
 
 The other generators need the length in advance, or their cost per value grows
 with it, and return `TH_EINVAL`.

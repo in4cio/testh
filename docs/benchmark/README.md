@@ -34,11 +34,13 @@ most of that is n = 32768 (Whittle and Higuchi).
   Their 95% intervals cover 0.92 to 0.96.
 - **Wavelet (Haar)** has a bias of at most 0.003 at every H and n. Its RMSE is
   about twice Whittle's, and coverage is 0.90 to 0.96.
-- **Local Whittle and GPH** are unbiased away from H = 0.1, with the RMSE
+- **Local Whittle and GPH** have a bias below 0.01 for H ≥ 0.3 and n ≥ 2048, and
+  read low at smaller H and n (down to −0.063 for GPH at H = 0.1, n = 512). They have the RMSE
   expected of semiparametric methods (0.017 and 0.023 at n = 32768). At
   H = 0.1 and small n, local Whittle often reaches the lower end of its
   search range and reports a failure: 174 of 500 at n = 512 and 54 at
-  n = 2048.
+  n = 2048. Among the estimates it does return, its 95% intervals cover 0.85
+  to 0.98, and those of GPH 0.88 to 0.96.
 - **R/S** is strongly biased away from H ≈ 0.7 (+0.14 at H = 0.1 and −0.05
   at H = 0.9 for n = 32768), because it has no small-sample correction.
 - **Variance-time and absolute moments** are biased low at high H (−0.07 at

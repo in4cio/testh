@@ -27,6 +27,11 @@ int gauss_Levinson (const double *acov, size_t n, double *out);
  * acov holds gamma(0..n-1). O(n^3) time, O(n^2) memory. */
 int gauss_Cholesky (const double *acov, size_t n, double *out);
 
+/* Autocovariance of unit-variance fGn at lag k, accurate at every lag. The
+ * direct formula (stat_Covariance) loses digits at large lags, where it
+ * subtracts numbers of order k^2H to obtain one of order k^(2H - 2). */
+double gauss_FgnCovariance (size_t k, double h);
+
 /* Autocovariances of unit-innovation ARFIMA(0, d, 0), |d| < 1/2,
  * for lags 0..m-1. */
 void gauss_ArfimaAcov (double d, size_t m, double *acov);
@@ -40,7 +45,8 @@ void gauss_ArfimaAcov (double d, size_t m, double *acov);
 double gauss_ProfileLogLik (const double *acov, const double *x, size_t n);
 
 /* Exact maximum likelihood for fGn: H maximising the profile likelihood
- * over (0, 1), mean removed first. SE from the observed information. */
+ * over (0, 1). The scale is profiled out; the sample mean is subtracted once,
+ * before the search, and is not estimated again for each H. SE from the observed information. */
 int gauss_FgnMle (const double *x, size_t n, double *h, double *se);
 
 #endif
