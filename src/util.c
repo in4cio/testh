@@ -1,3 +1,10 @@
+/*
+ * Memory, time, sorting and information about the system.
+ */
+/* gethostname and getcwd are POSIX, not C11 */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "util.h"
 #include "io.h"
@@ -30,67 +37,85 @@
 #endif
 
 
+/* set when an allocation fails, until util_MemClearFailed */
+static int util_memFailed = 0;
+
+/*
+ * Memory. A failed allocation returns NULL and is remembered, so that a
+ * caller that only gets a number or a NULL process back can tell "out of
+ * memory" from other failures. A size of zero is a programming error and,
+ * like every invalid argument to the process interface, ends the program.
+ */
+static void* util_MemCheck (
+	void 		*p,
+	const char 	*func)
+{
+	if (p == NULL) {
+		util_memFailed = 1;
+		io_PrintError (ENOMEM, "allocation failed in %s", func);
+	}
+	return p;
+}
+
+int util_MemHasFailed (void)
+{
+	return util_memFailed;
+}
+
+void util_MemClearFailed (void)
+{
+	util_memFailed = 0;
+}
 
 void* util_MemMalloc (
 	size_t num)
 {
-	if (num <= 0)
-		io_PrintErr (ERR, "invalid size (<= 0) in"
+	if (num == 0)
+		io_PrintErr (ERR, "invalid size (0) in"
 			" util_MemMalloc");
-	void *p;
-	errno = 0;
-	p = malloc (num);
-	if (p == NULL)
-		io_PrintErr (errno, "malloc failed in"
-			" util_MemMalloc");
-	return p;
+	return util_MemCheck (malloc (num), "util_MemMalloc");
 }
+
 void* util_MemCalloc (
 	size_t num,
 	size_t size)
 {
-	if (num <= 0 || size <= 0)
-		io_PrintErr (ERR, "invalid num/size (<= 0) in"
+	if (num == 0 || size == 0)
+		io_PrintErr (ERR, "invalid num/size (0) in"
 			" util_MemCalloc");
-	void *p;
-	errno = 0;
-	p = calloc (num, size);
-	if (p == NULL)
-		io_PrintErr (errno, "calloc failed in"
-			" util_MemCalloc");
-	return p;
+	return util_MemCheck (calloc (num, size), "util_MemCalloc");
 }
+
+/* on failure p is still allocated and still the caller's to free */
 void* util_MemRealloc (
 	void 	*p,
 	size_t 	num)
 {
-	if (num <= 0)
-		io_PrintErr (ERR, "invalid size (<= 0) in"
+	if (num == 0)
+		io_PrintErr (ERR, "invalid size (0) in"
 				" util_MemRealloc");
-	errno = 0;
-	p = realloc (p, num);
-	if (p == NULL)
-		io_PrintErr (errno, "realloc failed in"
-			" util_MemRealloc");
-	return p;
+	return util_MemCheck (realloc (p, num), "util_MemRealloc");
 }
+
 void* util_MemFree (
 	void *p)
 {
 	if (p != NULL) {
 		free (p);
-		p = NULL; // not working
 	}
 	return NULL;
 }
 
+/* Bytes to megabytes. */
 static double util_MemMB (
 	long int B)
 {
 	return (double) B / (1024 * 1024);
 }
-void util_MemWr (B)
-	long int B;
+
+/* Prints an amount of memory, if TestHPrintMemCPU is ON. */
+void util_MemWr (
+	long int B)
 {
 	if (TestHVerbosity > TestH_NONE &&
 		TestHPrintPlain == OFF && TestHPrintMemCPU == ON) {
@@ -102,7 +127,7 @@ void util_MemWr (B)
 	}
 }
 
-
+/* Stores the CPU time used so far in *c. */
 void util_TimeIt (
 	clock_t *c)
 {
@@ -111,6 +136,9 @@ void util_TimeIt (
 		io_PrintError (errno, "clock failed to determine clock time in"
 			" util_TimeIt");
 }
+
+/* Prints the CPU time since util_TimeIt stored *start, if TestHPrintMemCPU is ON,
+ * and invalidates *start. */
 void util_TimeWr (
 	clock_t *start)
 {
@@ -128,6 +156,8 @@ void util_TimeWr (
 	}
 	*start = (clock_t) -1;
 }
+
+/* Starts counting again. */
 void util_TimeReset (
 	clock_t *c) {
 	if (c != NULL) {
@@ -136,28 +166,30 @@ void util_TimeReset (
 	}
 }
 
+/* Copies size elements of v to v2, which has room for them. */
 void util_Copy (
 	double 	*v,
 	double	*v2,
 	int 	size)
 {	
-	if (v == NULL || v2 != NULL || size <= 0)
+	if (v == NULL || v2 == NULL || size <= 0) {
 		io_PrintError (ERR, "invalid parameters in"
 			" util_Copy");
-	int p;
-	v2 = (double*) util_MemMalloc (size);
-	for (p=0; p<size; p++) {
-		v2[p] = v[p];
+		return;
 	}
+	memcpy (v2, v, size * sizeof (double));
 }
 
+/* Sorts v in increasing order. */
 void util_BubbleSort (
 	double 	*v, 
 	int 	size)
 {
-	if (v == NULL || size <= 0)
+	if (v == NULL || size <= 0) {
 		io_PrintError (ERR, "invalid parameters in"
 			" util_BubbleSort");
+		return;
+	}
 
 	int i, j;
 	double p;
@@ -172,28 +204,26 @@ void util_BubbleSort (
 	}
 }
 
-
-char* util_GetHostname () 
+/* Name of the machine. The caller frees it; NULL if it is not known or memory
+ * runs out. */
+char* util_GetHostname (void) 
 {
 	errno = 0;
-	char *host = (char*) malloc (HOST_NAME_MAX * sizeof (char));
-	// host = NULL;
-// #ifdef HAVE_UNISTD_H
-// #ifdef G_OS_UNIX
-	if (gethostname (host, HOST_NAME_MAX) == ERR) {
+	char *host = (char*) util_MemCalloc (HOST_NAME_MAX + 1, sizeof (char));
+	if (host == NULL)
+		return NULL;
+	if (gethostname (host, HOST_NAME_MAX) != 0) {
 		io_PrintError (errno, "gethostname failed to determine hostname in"
 			" util_GetHostname");
-		host = NULL;
+		util_MemFree (host);
+		return NULL;
 	}
-// #else
-// getenv 
-/* #else
-	io_PrintError (errno, "Unable to determine hostname in"
-			" util_GetHostname");
-#endif */
 	return host;
 }
-char* util_GetUsername () 
+
+/* Name of the user, from the environment; not to be freed. NULL if it is not
+ * known. */
+char* util_GetUsername (void) 
 {
 	errno = 0;
 	char *user = NULL;
@@ -207,17 +237,20 @@ char* util_GetUsername ()
 			" util_GetUsername");
 	return user;
 }
-char* util_GetCwd () 
+
+/* The current directory, as util_GetHostname. */
+char* util_GetCwd (void) 
 {
 	errno = 0;
-	char *cwd = (char*) malloc (MAXPATHLEN * sizeof (char));
+	char *cwd = (char*) util_MemMalloc (MAXPATHLEN * sizeof (char));
+	if (cwd == NULL)
+		return NULL;
 	if (!TESTH_GetCwd (cwd, MAXPATHLEN)) {
 		io_PrintError (errno, "getcwd failed to determine current working directory in"
 			" util_GetCwd");
+		util_MemFree (cwd);
 		return NULL;
 	}
 	cwd[MAXPATHLEN - 1] = '\0';
 	return cwd;
 }
-
-

@@ -7,6 +7,13 @@
 
 #include <time.h>
 
+/* The allocation functions return NULL when memory runs out. The failure is
+ * remembered until util_MemClearFailed is called, and util_MemHasFailed tells
+ * whether there was one.
+*/
+int util_MemHasFailed (void);
+void util_MemClearFailed (void);
+
 /* util_MemMalloc Function.
  * @num number of bytes to allocate.
  *
@@ -45,7 +52,7 @@ void util_TimeReset (clock_t *c);
 
 /* util_Copy Function.
  * @v origin memory block.
- * @v2 destin memory block.
+ * @v2 destination memory block, with room for size elements.
  * @size number of elements to be copied.
  *
  * util_Copy copy the content of a memory block to another memory block.
@@ -65,21 +72,21 @@ void util_BubbleSort (double *v, int size);
  * util_GetHostname return the host name of the machine.
  * @return return the host name of the machine.
 */
-char* util_GetHostname ();
+char* util_GetHostname (void);
 
 /* util_GetUsername Function.
  *
  * util_GetUsername return the username of the machine.
  * @return return the username of the machine.
 */
-char* util_GetUsername ();
+char* util_GetUsername (void);
 
 /* util_GetCwd Function.
  *
  * util_GetCwd return current working directory.
  * @return return current working directory.
 */
-char* util_GetCwd ();
+char* util_GetCwd (void);
 
 #endif /* __TESTH_UTILITIES__ */
 

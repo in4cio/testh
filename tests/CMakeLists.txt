@@ -3,6 +3,20 @@ foreach(t rng special generator estimator api gauss spectral wavelet msc stream)
   target_link_libraries(test_${t} PRIVATE testh)
 endforeach()
 
+# The library again, with its allocations sent to test_nomem.c, which makes
+# them fail one at a time. The forced include comes before the sources can ask
+# for POSIX, hence the definition.
+if(NOT MSVC)
+  list(TRANSFORM TESTH_SOURCES PREPEND "${PROJECT_SOURCE_DIR}/" OUTPUT_VARIABLE nomem_sources)
+  add_executable(test_nomem test_nomem.c ${nomem_sources})
+  target_include_directories(test_nomem PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
+  target_compile_definitions(test_nomem PRIVATE _POSIX_C_SOURCE=200809L)
+  target_compile_options(test_nomem PRIVATE
+    -include ${CMAKE_CURRENT_SOURCE_DIR}/failing_malloc.h)
+  target_link_libraries(test_nomem PRIVATE m)
+  add_test(NAME out_of_memory COMMAND test_nomem)
+endif()
+
 add_test(NAME rng COMMAND test_rng)
 add_test(NAME special_functions COMMAND test_special)
 add_test(NAME api COMMAND test_api)
@@ -79,5 +93,5 @@ get_property(_all_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${_all_tests} PROPERTIES
   ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=print_stacktrace=1")
 # The array interface must not leak, so its tests run with leak checking on
-set_tests_properties(api stream PROPERTIES
+set_tests_properties(api stream out_of_memory PROPERTIES
   ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1;UBSAN_OPTIONS=print_stacktrace=1")

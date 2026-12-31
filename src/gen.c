@@ -1,4 +1,10 @@
-
+/*
+ * Generators of self-similar processes for the process interface. They return
+ * NULL when memory runs out, and end the program on invalid arguments. sig
+ * says whether the points are the noise (fGn) or the path (fBm). The random
+ * numbers come from the global generator of rng.h: call rng_Seed first for a
+ * reproducible process.
+ */
 #include "seq.h"
 #include "io.h"
 #include "util.h"
@@ -15,7 +21,7 @@
 #include <math.h>
 #include <time.h>
 
-
+/* Prints the name of generator g. */
 void gen_PrintHeader (
 	gen g)
 {
@@ -85,6 +91,7 @@ void gen_PrintHeader (
 	}
 }
 
+/* OK if g is one of the generators of gen.h, ERR otherwise. */
 int gen_CheckGen (
 	gen g)
 {
@@ -100,10 +107,13 @@ int gen_CheckGen (
 	return OK;
 }
 
+/* gen_GenProc: number of on/off sources, shortest period, levels */
 #define RENEWAL 10000
 #define Xm 		(double) 1.0
 #define S 		16
 
+/* Noise from generator g with the parameters defined above: RENEWAL sources, S
+ * levels. The generators that read a file return NULL. */
 proc_Process* gen_GenProc (
 	gen 	g,
 	int 	n,
@@ -142,7 +152,8 @@ proc_Process* gen_GenProc (
 	}
 }
 
-
+/* N points from a function of the caller, gen_func. The process is marked as noise
+ * whatever sig is. */
 proc_Process* gen_ExternGen (
 	int 	N,
 	char 	*name,
@@ -160,6 +171,8 @@ proc_Process* gen_ExternGen (
 
 	int p;
 	double *pts = (double*) util_MemMalloc (N * sizeof (double));
+	if (pts == NULL)
+		return NULL;
 	for (p=0; p<N; p++)
 		pts[p] = gen_func ();
 	proc_Process *pr = proc_CreateProcess (name, pts, NULL, 
@@ -169,6 +182,8 @@ proc_Process* gen_ExternGen (
 	return pr;
 }
 
+/* The numbers in a text file, separated by any other characters; see
+ * io_FileGetNum for the format. */
 proc_Process* gen_ReadFile (
 	const char 	*path,
 	const char 	*name,
@@ -185,14 +200,20 @@ proc_Process* gen_ReadFile (
 
 	FILE *f = io_FileOpen (path, "r");
 	int s = 0;
-	double d, *points;
-	  
+	double d, *points, *grown;
+
 	points = NULL;
 	for (;;) {
 		if (io_FileGetNum (f, &d, TestH_RF) == EOF)
 			break;
-		points = (double*) util_MemRealloc (points, ++s * sizeof (double));
-		points[s-1] = d;
+		grown = (double*) util_MemRealloc (points, (s + 1) * sizeof (double));
+		if (grown == NULL) {
+			util_MemFree (points);
+			io_FileClose (path, f);
+			return NULL;
+		}
+		points = grown;
+		points[s++] = d;
 	}
 	  
 	io_FileClose (path, f);
@@ -210,6 +231,8 @@ proc_Process* gen_ReadFile (
 	return pr;
 }
 
+/* One process for each column of a text file of numbers, as an array of as many
+ * structures as columns. The file has one line per point. */
 proc_Process* gen_ReadFileMatrix (
 	const char *path,
 	const char *name,
@@ -228,7 +251,7 @@ proc_Process* gen_ReadFileMatrix (
 	int i, j, k;
 	int fl, co = 0, l = 0;
 	double d, dummy, *points = NULL;
-	proc_Process* procs = NULL;
+	proc_Process *procs = NULL, *column;
 
 	co = io_FileColumns (f);
 	rewind (f);
@@ -238,13 +261,17 @@ proc_Process* gen_ReadFileMatrix (
 			" gen_ReadFileColumns", path);
 
 	procs = (proc_Process*) util_MemMalloc (co * sizeof (proc_Process));
+	points = (double*) util_MemMalloc (l * sizeof(double));
+	if (procs == NULL || points == NULL) {
+		util_MemFree (procs);
+		util_MemFree (points);
+		io_FileClose (path, f);
+		return NULL;
+	}
 
+	/* one pass over the file for each column */
 	for (i=0; i<co; i++) {
 		rewind (f);
-		if (points != NULL)
-			util_MemFree (points);
-		points = (double*) util_MemMalloc (l * sizeof(double));
-
 		for (j=0; j<l; j++) {
 			for (k=0; k<=i; k++)
 				fl = io_FileGetNum (f, &d, TestH_RFM);
@@ -256,18 +283,33 @@ proc_Process* gen_ReadFileMatrix (
 			points[j] = d;
 		}
 
-		procs[i] = *proc_CreateProcess (name, points, NULL, l, sig);
+		column = proc_CreateProcess (name, points, NULL, l, sig);
+		if (column == NULL) {
+			while (i-- > 0) {
+				proc_DeletePoints (procs[i].points);
+				util_MemFree (procs[i].points);
+				util_MemFree (procs[i].name);
+			}
+			util_MemFree (procs);
+			util_MemFree (points);
+			io_FileClose (path, f);
+			return NULL;
+		}
+		/* the array holds the structures themselves */
+		procs[i] = *column;
+		util_MemFree (column);
 	}
 
 	io_FileClose (path, f);
 
-	long int mem = sizeof (points) * l + sizeof (proc_Process) * c;
+	long int mem = sizeof (points) * l + sizeof (proc_Process) * co;
 	util_MemWr (mem);
 	util_MemFree (points);
 	util_TimeWr (&c);	
 	return procs;
 }
 
+/* Reads pairs of a time, multiplied by mult, and a value. */
 static proc_Process* gen_ReadFileTimeAux (
 	const char 	*path,
 	const char 	*name,
@@ -276,21 +318,37 @@ static proc_Process* gen_ReadFileTimeAux (
 {
 	FILE 	*f = io_FileOpen (path, "r");
 	int 	s1 = 0, s2 = 0;
-	double 	d, *times, *points;
+	double 	d, *times, *points, *grown;
+	int 	failed = 0;
 	
 	times = points = NULL;
 	for (;;) {
 		if (io_FileGetNum (f, &d, TestH_RFT) == EOF)
 			break;
-		times = (double*) util_MemRealloc (times, ++s1 * sizeof (double));
-		times[s1-1] = d * mult;
-		
+		grown = (double*) util_MemRealloc (times, (s1 + 1) * sizeof (double));
+		if (grown == NULL) {
+			failed = 1;
+			break;
+		}
+		times = grown;
+		times[s1++] = d * mult;
+
 		if (io_FileGetNum (f, &d, TestH_RFT) == EOF)
 			break;
-		points = (double*) util_MemRealloc (points, ++s2 * sizeof (double));
-		points[s2-1] = d;
+		grown = (double*) util_MemRealloc (points, (s2 + 1) * sizeof (double));
+		if (grown == NULL) {
+			failed = 1;
+			break;
+		}
+		points = grown;
+		points[s2++] = d;
 	}
 	fclose (f);
+	if (failed) {
+		util_MemFree (points);
+		util_MemFree (times);
+		return NULL;
+	}
 
 	proc_Process *pr = NULL;
 	if (points != NULL && times != NULL && s1 == s2)
@@ -307,7 +365,8 @@ static proc_Process* gen_ReadFileTimeAux (
 	return pr;
 }
 
-
+/* A process with times, from a text file with a time and a value on each line.
+ * Times are multiplied by mult, to change their unit. */
 proc_Process* gen_ReadFileTime (
 	const char 	*path,
 	const char 	*name,
@@ -330,7 +389,7 @@ proc_Process* gen_ReadFileTime (
 	return pr;
 }
 
-
+/* White noise: independent normal values, H = 0.5. */
 proc_Process* gen_Gaussian (
 	int 	N,
 	tosig 	sig)
@@ -345,16 +404,18 @@ proc_Process* gen_Gaussian (
 	gen_PrintHeader (TestH_Gaussian);
 	
 	int p;
-	double *points = (double*) malloc (N * sizeof (double));
+	double *points = (double*) util_MemMalloc (N * sizeof (double));
+	if (points == NULL)
+		return NULL;
 	for (p=0; p<N; p++)
 		points[p] = dist_GaussBoxMuller ();
 
 	proc_Process *pr = proc_CreateProcess ("Gaussian", points, NULL, N,
 		TestH_fGn);
 
-	if (sig == TestH_fBm)
+	if (pr != NULL && sig == TestH_fBm)
 		proc_FractionalBrownianMotion (pr);
-	
+
 	long int mem = sizeof (points) * N;
 	util_MemWr (mem);
 	util_MemFree (points);
@@ -392,6 +453,8 @@ proc_Process* gen_AggRenewal (
 	int 	s;
 	long 	t, d, end;
 	double 	*agg = (double*) util_MemCalloc (N, sizeof (double));
+	if (agg == NULL)
+		return NULL;
 
 	/* fill each source's on periods directly: O(N + number of periods) */
 	for (s=0; s<ren; s++) {
@@ -414,9 +477,11 @@ proc_Process* gen_AggRenewal (
 	proc_Process *pr = proc_CreateProcess ("AggRenewal", agg, NULL, N,
 		TestH_fGn);
 
-	proc_Normalize (pr);
-	if (sig == TestH_fBm)
-		proc_FractionalBrownianMotion (pr);
+	if (pr != NULL) {
+		proc_Normalize (pr);
+		if (sig == TestH_fBm)
+			proc_FractionalBrownianMotion (pr);
+	}
 
 	util_MemWr ((long) (sizeof (double) * N));
 	util_MemFree (agg);
@@ -424,6 +489,8 @@ proc_Process* gen_AggRenewal (
 	return pr;
 }
 
+/* The sources of normal values that the sequential generators call; ctx is not
+ * used here. */
 static double gen_Polar (void *ctx)
 {
 	(void) ctx;
@@ -436,6 +503,8 @@ static double gen_BoxMuller (void *ctx)
 	return dist_GaussBoxMuller ();
 }
 
+/* fBm-SGA (Inacio et al., 2012) with scale_no levels, a power of two; the
+ * algorithm is in seq.c. */
 proc_Process* gen_fBmSequentialGenerationAlgorithm (
 	int 	N,
 	double 	h,
@@ -459,6 +528,8 @@ proc_Process* gen_fBmSequentialGenerationAlgorithm (
 	int 	i;
 	seq_Sga g;
 	double 	*points = (double*) util_MemMalloc (N * sizeof (double));
+	if (points == NULL)
+		return NULL;
 
 	seq_SgaInit (&g, h, scale_no);
 	if (TestHVerbosity > TestH_MEDIUM && TestHPrintPlain == OFF) {
@@ -481,6 +552,7 @@ proc_Process* gen_fBmSequentialGenerationAlgorithm (
 	return pr;
 }
 
+/* 3SPG (Inacio et al., 2009) with scale_no levels; the algorithm is in seq.c. */
 proc_Process* gen_SimpleSelfSimilarProcessGenerator (
 	int 	N,
 	double	h,
@@ -500,6 +572,8 @@ proc_Process* gen_SimpleSelfSimilarProcessGenerator (
 	int 	i;
 	seq_3spg g;
 	double 	*points = (double*) util_MemMalloc (N * sizeof (double));
+	if (points == NULL)
+		return NULL;
 
 	seq_3spgInit (&g, h, scale_no);
 	seq_3spgFill (&g, gen_BoxMuller, NULL, points, N);
@@ -515,6 +589,9 @@ proc_Process* gen_SimpleSelfSimilarProcessGenerator (
 	return pr;
 }
 
+/* Exact fGn with the Durbin-Levinson recursion (Hosking, 1984): each value is
+ * normal given all the previous ones. phi holds the coefficients of the best
+ * linear predictor and v its error variance. O(N^2) time. */
 proc_Process* gen_Hosking (
 	int 	N,
 	double 	h,
@@ -538,6 +615,13 @@ proc_Process* gen_Hosking (
 	double *psi = (double *) util_MemMalloc (N * sizeof(double));
 	double *cov = (double *) util_MemMalloc (N * sizeof(double));
 	double *points = (double*) util_MemMalloc (N * sizeof(double));
+	if (phi == NULL || psi == NULL || cov == NULL || points == NULL) {
+		util_MemFree (phi);
+		util_MemFree (psi);
+		util_MemFree (cov);
+		util_MemFree (points);
+		return NULL;
+	}
 
 	v = 1;
 	phi[0] = 0;
@@ -583,54 +667,16 @@ proc_Process* gen_Hosking (
 }
 
 
-typedef	struct	{
-	unsigned int dim, max_dim;
-	double *ve;
-} Paxson_VEC;
-
-static Paxson_VEC* Paxson_VGet (
-	unsigned int dim)
-{
-	Paxson_VEC *v;
-	v = (Paxson_VEC*) util_MemMalloc (sizeof (Paxson_VEC));
-	v->ve = (double*) util_MemMalloc (dim * sizeof (double));
-	v->dim = dim;
-	v->max_dim = dim;
-	return v;
-}
-
-static Paxson_VEC* Paxson_VResize (
-	Paxson_VEC	 *v,
-	unsigned int dim)
-{
-	v->ve = util_MemRealloc (v->ve, dim * sizeof (double));
-	v->dim = dim;
-	v->max_dim = dim;
-	return v;
-}
-
+/* in-place radix-2 transform of xr + i xi, whose length n is a power of two */
 static void Paxson_FastFourierTransform (
-	Paxson_VEC *x_re, 
-	Paxson_VEC *x_im)
+	double 	*xr,
+	double 	*xi,
+	int 	n)
 {
-	if (!x_re || !x_im ||
-		x_re->dim != x_im->dim)
-		io_PrintErr (ERR, "invalid parameters in" 
-			" Paxson_FastFourierTransform");
-
-	int 	i, ip, j, k, li, n, length;
-	double	*xr, *xi;
+	int 	i, ip, j, k, li, length;
 	double	theta;
 	double 	w_re, w_im, u_re, u_im, t_re, t_im;
 	double 	tmp, tmpr, tmpi;
-
-	n = 1;
-	while (x_re->dim > n)
-		n *= 2;
-	x_re = Paxson_VResize (x_re, n);
-	x_im = Paxson_VResize (x_im, n);
-	xr   = x_re->ve;
-	xi   = x_im->ve;
 
 	/* Decimation in time (DIT) algorithm */
 	j = 0;
@@ -689,6 +735,8 @@ static void Paxson_FastFourierTransform (
 	}
 }
 
+/* Paxson's approximation of the infinite sum in the spectral density of fGn,
+ * with his correction (Paxson, 1997). */
 static double Paxson_fGn_BEstAdj (
 	double lambda, 
 	double H) 
@@ -719,6 +767,7 @@ static double Paxson_fGn_BEstAdj (
 			(result - pow(2, -7.65 * H - 7.4));
 }
 
+/* The density at n frequencies, pi i / n for i = 1 ... n, in pow_spec[1..n]. */
 static void Paxson_fGn_Spectrum (
 	double 	*pow_spec, 
 	int 	n, 
@@ -766,7 +815,6 @@ proc_Process* gen_Paxson (
 
 	long 	p, M = 2, halfn;
 	double 	aux, var;
-	Paxson_VEC *a_re, *a_im;
 
 	while (M < N)
 		M *= 2;
@@ -774,38 +822,45 @@ proc_Process* gen_Paxson (
 
 	double *pow_spec = (double*) util_MemMalloc ((halfn+1) * sizeof (double));
 	double *points 	 = (double*) util_MemMalloc (N * sizeof (double));
+	double *re = (double*) util_MemMalloc (M * sizeof (double));
+	double *im = (double*) util_MemMalloc (M * sizeof (double));
+	if (pow_spec == NULL || points == NULL || re == NULL || im == NULL) {
+		util_MemFree (pow_spec);
+		util_MemFree (points);
+		util_MemFree (re);
+		util_MemFree (im);
+		return NULL;
+	}
 
 	/* approximate spectral density at lambda_k = 2 pi k / M, k = 1..M/2 */
 	Paxson_fGn_Spectrum (pow_spec, (int) halfn, h);
 
-	a_re = Paxson_VGet ((unsigned int) M);
-	a_im = Paxson_VGet ((unsigned int) M);
-	a_re->ve[0] = 0;
-	a_im->ve[0] = 0;
+	re[0] = 0;
+	im[0] = 0;
 	for(p=1; p<halfn; p++) {
 		aux = sqrt (pow_spec[p]);
-		a_re->ve[p] = aux * dist_GaussBoxMuller ();
-		a_im->ve[p] = aux * dist_GaussBoxMuller ();
+		re[p] = aux * dist_GaussBoxMuller ();
+		im[p] = aux * dist_GaussBoxMuller ();
 	}
 	/* the Nyquist coefficient must be real for the output to be real */
-	a_re->ve[halfn] = sqrt (pow_spec[halfn]) * dist_GaussBoxMuller ();
-	a_im->ve[halfn] = 0;
+	re[halfn] = sqrt (pow_spec[halfn]) * dist_GaussBoxMuller ();
+	im[halfn] = 0;
 	for(p=halfn+1; p<M; p++) {
-		a_re->ve[p] =  a_re->ve[M-p];
-		a_im->ve[p] = -a_im->ve[M-p];
+		re[p] =  re[M-p];
+		im[p] = -im[M-p];
 	}
 
-	/* real part of Fourier transform of a_re + i a_im gives sample path */
-	Paxson_FastFourierTransform (a_re, a_im);
+	/* the real part of the transform of re + i im is the sample path */
+	Paxson_FastFourierTransform (re, im, (int) M);
 
 	var = pow_spec[halfn];
 	for (p=1; p<halfn; p++)
 		var += 4.0 * pow_spec[p];
 	aux = 1.0 / sqrt (var);
 
-	points[0] = a_re->ve[0] * aux;
+	points[0] = re[0] * aux;
 	for(p=1; p<N; p++) {
-		points[p] = a_re->ve[p] * aux;
+		points[p] = re[p] * aux;
 		if (sig == TestH_fBm)
 			points[p] += points[p-1];
 	}
@@ -816,10 +871,8 @@ proc_Process* gen_Paxson (
 	util_MemWr (mem);
 	util_MemFree (pow_spec);
 	util_MemFree (points);
-	util_MemFree (a_re->ve);
-	util_MemFree (a_re);
-	util_MemFree (a_im->ve);
-	util_MemFree (a_im);
+	util_MemFree (re);
+	util_MemFree (im);
 	util_TimeWr (&c);
 	return pr;
 }
@@ -850,7 +903,6 @@ proc_Process* gen_DaviesHart (
 	gen_PrintHeader (TestH_DavHart);
 
 	long i, M = 1, half;
-	double *points = (double*) util_MemMalloc (N * sizeof (double));
 
 	while (M < 2 * ((long) N - 1))
 		M *= 2;
@@ -860,6 +912,13 @@ proc_Process* gen_DaviesHart (
 
 	func_complexNumber *w   = util_MemCalloc (M, sizeof (func_complexNumber));
 	func_complexNumber *tmp = util_MemCalloc (M, sizeof (func_complexNumber));
+	double *points = (double*) util_MemMalloc (N * sizeof (double));
+	if (w == NULL || tmp == NULL || points == NULL) {
+		util_MemFree (w);
+		util_MemFree (tmp);
+		util_MemFree (points);
+		return NULL;
+	}
 
 	/* first row of the circulant: gamma(0..M/2), then mirrored */
 	for (i=0; i<=half; i++)
@@ -876,9 +935,14 @@ proc_Process* gen_DaviesHart (
 	for (i=0; i<M; i++) {
 		double l = w[i].real;
 		if (l < 0.0) {
-			if (l < -1e-10 * lmax)
-				io_PrintErr (ERR, "negative eigenvalue %g in"
+			if (l < -1e-10 * lmax) {
+				io_PrintError (ERR, "negative eigenvalue %g in"
 					" gen_DaviesHart (H = %g, N = %d)", l, H, N);
+				util_MemFree (w);
+				util_MemFree (tmp);
+				util_MemFree (points);
+				return NULL;
+			}
 			l = 0.0;
 		}
 		w[i].real = l;

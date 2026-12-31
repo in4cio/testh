@@ -181,21 +181,14 @@ void gauss_ArfimaAcov (double d, size_t m, double *acov)
 		acov[k] = acov[k-1] * ((double) k - 1.0 + d) / ((double) k - d);
 }
 
-double gauss_ProfileLogLik (const double *acov, const double *x, size_t n)
+/* gauss_ProfileLogLik with the work arrays phi and prev, of length n */
+static double gauss_LogLikWork (const double *acov, const double *x, size_t n,
+	double *phi, double *prev)
 {
 	size_t t, j;
-	double *phi = malloc (n * sizeof (double));
-	double *prev = malloc (n * sizeof (double));
-	if (phi == NULL || prev == NULL) {
-		free (phi);
-		free (prev);
-		return NAN;
-	}
 	double v = acov[0], S = 0.0, logv = 0.0;
-	if (!(v > 0.0)) {
-		free (phi); free (prev);
+	if (!(v > 0.0))
 		return NAN;
-	}
 	S += x[0] * x[0] / v;
 	logv += log (v);
 	for (t=1; t<n; t++) {
@@ -207,10 +200,8 @@ double gauss_ProfileLogLik (const double *acov, const double *x, size_t n)
 		for (j=1; j<t; j++)
 			phi[j] = prev[j] - k * prev[t - j];
 		v *= 1.0 - k * k;
-		if (!(v > 0.0)) {
-			free (phi); free (prev);
+		if (!(v > 0.0))
 			return NAN;
-		}
 		double e = x[t];
 		for (j=1; j<=t; j++) {
 			e -= phi[j] * x[t - j];
@@ -219,14 +210,24 @@ double gauss_ProfileLogLik (const double *acov, const double *x, size_t n)
 		S += e * e / v;
 		logv += log (v);
 	}
+	return -0.5 * (double) n * log (S / (double) n) - 0.5 * logv;
+}
+
+double gauss_ProfileLogLik (const double *acov, const double *x, size_t n)
+{
+	double *phi = malloc (n * sizeof (double));
+	double *prev = malloc (n * sizeof (double));
+	double l = NAN;
+	if (phi != NULL && prev != NULL)
+		l = gauss_LogLikWork (acov, x, n, phi, prev);
 	free (phi);
 	free (prev);
-	return -0.5 * (double) n * log (S / (double) n) - 0.5 * logv;
+	return l;
 }
 
 typedef struct {
 	const double *x;
-	double *acov;
+	double *acov, *phi, *prev;	/* work arrays of length n */
 	size_t n;
 } gauss_MleData;
 
@@ -236,7 +237,7 @@ static double gauss_FgnNegLogLik (double h, void *p)
 	size_t k;
 	for (k=0; k<d->n; k++)
 		d->acov[k] = stat_Covariance ((int) k, h);
-	double l = gauss_ProfileLogLik (d->acov, d->x, d->n);
+	double l = gauss_LogLikWork (d->acov, d->x, d->n, d->phi, d->prev);
 	return isnan (l) ? HUGE_VAL : -l;
 }
 
@@ -245,9 +246,13 @@ int gauss_FgnMle (const double *x, size_t n, double *h, double *se)
 	size_t t;
 	double mean = 0.0;
 	double *y = malloc (n * sizeof (double));
+	/* allocated once: a failure in the middle of the search would look like a
+	 * likelihood of 0 and move the maximum */
 	double *acov = malloc (n * sizeof (double));
-	if (y == NULL || acov == NULL) {
-		free (y); free (acov);
+	double *phi = malloc (n * sizeof (double));
+	double *prev = malloc (n * sizeof (double));
+	if (y == NULL || acov == NULL || phi == NULL || prev == NULL) {
+		free (y); free (acov); free (phi); free (prev);
 		return GAUSS_NOMEM;
 	}
 	for (t=0; t<n; t++)
@@ -256,7 +261,7 @@ int gauss_FgnMle (const double *x, size_t n, double *h, double *se)
 	for (t=0; t<n; t++)
 		y[t] = x[t] - mean;
 
-	gauss_MleData d = { y, acov, n };
+	gauss_MleData d = { y, acov, phi, prev, n };
 	double est = spec_Minimise (gauss_FgnNegLogLik, &d, 0.001, 0.999);
 
 	/* observed information by a central second difference */
@@ -270,6 +275,8 @@ int gauss_FgnMle (const double *x, size_t n, double *h, double *se)
 	double info = (fh - 2.0 * f0 + fl) / (step * step);
 	free (y);
 	free (acov);
+	free (phi);
+	free (prev);
 
 	if (est < 0.0011 || est > 0.9989 || !(info > 0.0))
 		return GAUSS_NOTPD;

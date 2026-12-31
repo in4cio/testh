@@ -100,6 +100,7 @@ double func_gammq (
 }
 
 
+/* Greatest common divisor. */
 long func_GCDR (long a, long b)
 {
 	if (a == 0) return b;
@@ -107,8 +108,16 @@ long func_GCDR (long a, long b)
 }
 
 
-void
-func_FastFourierTransform(func_complexNumber *inputComplex, int n, func_complexNumber *temporaryComplex)
+/*
+ * In-place fast Fourier transform of inputComplex, whose length n is a power
+ * of two, with exp (-2 pi i k m / n) and no scaling. Splits the input into its
+ * even and odd elements, transforms each half and combines them; the two
+ * arrays swap roles at each level. temporaryComplex has room for n elements.
+ */
+void func_FastFourierTransform (
+	func_complexNumber *inputComplex,
+	int n,
+	func_complexNumber *temporaryComplex)
 {
 	if(n < 1) return;
 
@@ -149,10 +158,18 @@ func_FastFourierTransform(func_complexNumber *inputComplex, int n, func_complexN
 }
 
 
-void func_CumulativeSums(double *x, double *y, double xb, int N){
+/* y[i] is the sum of x[0..i], each less xb. */
+void func_CumulativeSums (
+	double 	*x,
+	double 	*y,
+	double 	xb,
+	int 	N)
+{
 	int i;
-    for(i = 0; i < N; i++){
-    	if(i == 0) y[i] = x[i] - xb;
-    	else y[i] = y[i - 1] + (x[i] - xb);
-    }
+	for (i=0; i<N; i++) {
+		if (i == 0)
+			y[i] = x[i] - xb;
+		else
+			y[i] = y[i-1] + (x[i] - xb);
+	}
 }

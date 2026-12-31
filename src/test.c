@@ -32,7 +32,7 @@
 #define TMULTIPLIER 10
 
 
-double ExtGen ();
+double ExtGen (void);
 
 
 #if 0
@@ -127,6 +127,7 @@ int main (int argc, char *argv[]) {
 
 #if 1
 int main (int argc, char *argv[]) {
+	(void) argc;
 	TestHVerbosity = TestH_HIGH;
 	TestHPrintPlain = OFF;
 	TestHPrintSep = ON;

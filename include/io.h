@@ -42,10 +42,10 @@ extern int  TestHEstPrintH;
 extern int  TestHEstWrToFile;
 
 //- http://www.ibm.com/developerworks/linux/library/l-tip-prompt/
-#define CGRAY_GRAY  "\e[30;1;47m"
-#define CRED_ORANGE "\e[33;1;41m"
-#define CGRAY_BLUE  "\e[34;1;47m"
-#define CRESET      "\e[0m"
+#define CGRAY_GRAY  "\033[30;1;47m"
+#define CRED_ORANGE "\033[33;1;41m"
+#define CGRAY_BLUE  "\033[34;1;47m"
+#define CRESET      "\033[0m"
 
 #define TESTH_printVar(var) \
 	fprintf(stdout, "%s", #var);
@@ -57,7 +57,7 @@ extern int  TestHEstWrToFile;
  *
  * io_PrintTestH prints to the standard output the TestH API summary.
 */
-void io_PrintTestH ();
+void io_PrintTestH (void);
 
 
 /* io_PrintInit Function.
@@ -75,13 +75,13 @@ void io_PrintInit (const char *params, const char *argv);
  * io_PrintDone prints to the standard output the executed commands, host name, user name,
  * current working directory and the relative path to the directory of the generated executable.
 */
-void io_PrintDone ();
+void io_PrintDone (void);
 
 /* io_PrintSep Function.
  *
  * io_PrintSep prints to the standard output a message indicating that a process is done.
 */
-void io_PrintSep ();
+void io_PrintSep (void);
 
 /* io_PrintError Function.
  * @err error number.

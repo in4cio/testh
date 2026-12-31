@@ -1,4 +1,6 @@
-
+/*
+ * Simulation of network traffic from a self-similar process.
+ */
 #include "proc.h"
 #include "gen.h"
 #include "dist.h"
@@ -12,10 +14,13 @@
 #include <stdlib.h>
 #include <math.h>
 
-
-
-
-
+/* Simulates packets on a link. f names a file with observed packet sizes, one
+ * per line. Each of the n packets takes its size from that file, drawn at
+ * random with replacement, and arrives after a gap that follows generator g
+ * with Hurst parameter h. The gaps are scaled so that, at bandwidth B, the
+ * link has mean load L, 0 < L <= 1, and are cut to between Imin and twice
+ * their mean less Imin. Returns a process whose points are the sizes and whose
+ * times are the arrival times, or NULL when memory runs out. */
 proc_Process* sim_NetworkTraffic (
 	gen 	g,
 	int 	n,
@@ -53,8 +58,15 @@ proc_Process* sim_NetworkTraffic (
 	proc_Process *pr = NULL;
 
 	proc_Process *pkts = gen_ReadFile (f, NULL, TestH_fBm);
-	double *y = dist_CDFIncremental (pkts->points);
+	double *y = pkts != NULL ? dist_CDFIncremental (pkts->points) : NULL;
 	pr = gen_GenProc (g, n, h);
+	if (y != NULL && pr != NULL)
+		pr->points->times = (double*) util_MemMalloc (n * sizeof (double));
+	if (y == NULL || pr == NULL || pr->points->times == NULL) {
+		proc_DeleteProcess (pr);
+		pr = NULL;
+		goto done;
+	}
 
 	stat_Mean (pkts->points);
 	Bu 	= L * B;
@@ -63,11 +75,9 @@ proc_Process* sim_NetworkTraffic (
 	Iavg = Bnu / np;
 	Istddev = (Iavg - Imin) / 2;
 
-	pr->points->times = (double*) util_MemMalloc (n * sizeof (double));
-
 	for (p=0; p<n; p++) {
 		r = rng_Uniform ();
-		for (j=0; j<pkts->points->size; j++)
+		for (j=0; j < (int) pkts->points->size; j++)
 			if (r < y[j])
 				break;
 
@@ -78,7 +88,6 @@ proc_Process* sim_NetworkTraffic (
 		else if (I > 2 * Iavg - Imin)
 			I = 2 * Iavg - Imin;
 		I /= Bu;
-		// I *= 10;
 
 		pr->points->points[p] = P;
 		if (p > 0)
@@ -87,15 +96,15 @@ proc_Process* sim_NetworkTraffic (
 			pr->points->times[p] = I;
 	}
 
+	util_MemWr ((long) (sizeof (double) * 2 * n));
+
+done:
+	proc_DeleteProcess (pkts);
+	util_MemFree (y);
 	TestHVerbosity = verbbak;
 	TestHPrintPlain = bak1;
 	TestHPrintSep 	= bak2;
 
-	long int mem = 0.0;
-	util_MemWr (mem);
-	// util_MemFree (. . .);
 	util_TimeWr (&c);
 	return pr;
 }
-
-

@@ -15,6 +15,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 option(TESTH_BUILD_TESTS "Build the TestH test suite" ON)
 option(TESTH_BUILD_DEMO "Build the legacy demo program (src/test.c)" ON)
+option(TESTH_STRICT "Reject anything that is not standard C11, and warnings" OFF)
 option(TESTH_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
 option(BUILD_SHARED_LIBS "Build TestH as a shared library" OFF)
 option(TESTH_PYTHON "Build the Python extension module" OFF)
@@ -29,11 +30,9 @@ add_library(TestH::testh ALIAS testh)
 target_include_directories(testh PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/testh>)
-# POSIX for getcwd, strdup and friends used by util.c and io.c
-target_compile_definitions(testh PRIVATE _POSIX_C_SOURCE=200809L)
 if(NOT MSVC)
   target_link_libraries(testh PUBLIC m)
-  target_compile_options(testh PRIVATE -Wall)
+  target_compile_options(testh PRIVATE -Wall -Wextra)
 endif()
 set_target_properties(testh PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 0
   POSITION_INDEPENDENT_CODE ON)
@@ -43,6 +42,12 @@ if(TESTH_SANITIZE AND NOT MSVC)
   add_link_options(-fsanitize=address,undefined)
   target_compile_options(testh PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(testh PUBLIC -fsanitize=address,undefined)
+endif()
+
+# CMAKE_C_EXTENSIONS is off, so this is -std=c11 -pedantic-errors
+if(TESTH_STRICT AND NOT MSVC)
+  add_compile_options(-pedantic-errors -Werror)
+  target_compile_options(testh PRIVATE -pedantic-errors -Werror)
 endif()
 
 if(TESTH_BUILD_DEMO)
@@ -73,7 +78,6 @@ if(TESTH_BUILD_DEMO AND UNIX)
   target_link_libraries(testh_baseline PRIVATE testh)
   add_executable(testh_benchmark tools/benchmark.c)
   target_link_libraries(testh_benchmark PRIVATE testh)
-  target_compile_definitions(testh_benchmark PRIVATE _POSIX_C_SOURCE=200809L)
   add_executable(testh_aggregation tools/aggregation.c)
   target_link_libraries(testh_aggregation PRIVATE testh)
 endif()

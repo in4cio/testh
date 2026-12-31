@@ -1,4 +1,8 @@
-
+/*
+ * Least-squares lines and their coefficient of determination. Beware of the
+ * fields of reg_Linear: reg_LeastSquareMeans returns the slope in m and the
+ * intercept in b, and reg_LeastSquareMeansLimited the other way round.
+ */
 #include "io.h"
 #include "util.h"
 #include "reg.h"
@@ -7,8 +11,7 @@
 #include <stdlib.h>
 #include <math.h>
 
-
-
+/* The value at x of a line from reg_LeastSquareMeans. */
 double reg_LinearModel (
 	reg_Linear 	*l,
 	double 		x)
@@ -20,8 +23,9 @@ double reg_LinearModel (
 	return l->m * x + l->b;
 }
 
-
-
+/* R^2 of the least-squares line of y on x, 1 - (residual sum of squares) /
+ * (total sum of squares); at the highest verbosity it is also printed. NAN
+ * when memory runs out. */
 double reg_CoefficientOfDetermination (
 	double 	*y,
 	double 	*x,
@@ -36,6 +40,8 @@ double reg_CoefficientOfDetermination (
 
 	y_tot = SSres = SStot = 0.0;
 	reg_Linear *linear = reg_LeastSquareMeans (y, x, n, OFF);
+	if (linear == NULL)
+		return NAN;
 
 	for (i=0; i<n; i++) {
 		y_tot += y[i]; 
@@ -54,7 +60,8 @@ double reg_CoefficientOfDetermination (
 	return Rsquared;
 }
 
-// http://hotmath.com/hotmath_help/topics/line-of-best-fit.html
+/* Least-squares line of y on x, with the slope in m and the intercept in b.
+ * The caller frees it; NULL when memory runs out. */
 reg_Linear* reg_LeastSquareMeans (
 	double 	*y,
 	double 	*x,
@@ -83,6 +90,8 @@ reg_Linear* reg_LeastSquareMeans (
 	sxy	/= (double) n;
 
 	reg_Linear *r = (reg_Linear*) util_MemMalloc (sizeof (reg_Linear));
+	if (r == NULL)
+		return NULL;
 
 	r->m = (sxy - sx * sy) / (sxx - sx * sx);
 	r->b = sy - r->m * sx;
@@ -92,8 +101,8 @@ reg_Linear* reg_LeastSquareMeans (
 	return r;
 }
 
-
-
+/* Least-squares line of y on x over the points low to top - 1. The slope is in
+ * b and the intercept in m. */
 reg_Linear reg_LeastSquareMeansLimited (
 	double 	*x,
 	double 	*y,
@@ -133,6 +142,3 @@ reg_Linear reg_LeastSquareMeansLimited (
 		fprintf (stdout, "\n LSM: y = %.2lf * x + %.2lf\n", r.m, r.b);
 	return r;
 }
-
-
-
