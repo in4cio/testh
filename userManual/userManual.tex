@@ -35,6 +35,7 @@
 \newenvironment{args}{\begin{description}\setlength{\itemsep}{0pt}}{\end{description}}
 \newcommand{\argm}[1]{\item[\normalfont\code{#1}]}
 \setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{4em}
 \setlength{\parskip}{6pt plus 2pt}
 
 \title{TestH 0.9.0 User Manual}
@@ -44,61 +45,70 @@
 \begin{document}
 \maketitle
 
-TestH generates self-similar sequences and estimates the Hurst parameter $H$ of
-a sequence. It is a C library with a Python package on top. This manual
-explains how to install it, how to run the example and test programs, what
-every function does, and how to choose the parameters of the methods.
+TestH is a library for the generation of self-similar sequences and for the
+estimation of the Hurst parameter $H$ of a sequence. It is written in C and is
+accompanied by a Python package. This manual describes the installation of the
+library, the execution of the example and test programs, the purpose and
+arguments of every function, and the selection of the parameters of the methods.
 
 \tableofcontents
 
 % ---------------------------------------------------------------------------
 \section{Overview} \label{sec:overview}
 
-\subsection{Two kinds of sequence}
+\subsection{Noise and path sequences}
 
-The model behind the library is \emph{fractional Gaussian noise} (fGn), a
-stationary Gaussian sequence whose mean over blocks of $m$ values has a standard
-deviation proportional to $m^{H-1}$, for a Hurst parameter $0 < H < 1$. At
-$H = 0.5$ it is white noise. For $H > 0.5$ large values tend to follow large
-values, over all time scales; for $H < 0.5$ they tend to alternate. The partial
-sums of fGn are \emph{fractional Brownian motion} (fBm) \citep{Mandelbrot+VanNess:1968}.
+The library is based on \emph{fractional Gaussian noise} (fGn), a stationary
+Gaussian sequence whose mean over blocks of $m$ values has a standard deviation
+proportional to $m^{H-1}$, for a Hurst parameter $0 < H < 1$. For $H = 0.5$, the
+sequence is white noise. For $H > 0.5$, large values tend to be followed by large
+values at all time scales, whereas for $H < 0.5$ large and small values tend to
+alternate. The partial sums of fGn form \emph{fractional Brownian motion} (fBm)
+\citep{Mandelbrot+VanNess:1968}.
 
-Every function that takes or returns a sequence has an argument that says which
-of the two it is: the noise (\code{TH\_FGN} in C, \code{"fgn"} in Python) or the
-path (\code{TH\_FBM}, \code{"fbm"}). Traffic volumes, returns and other rates are
-noise; positions, prices and other accumulated quantities are paths.
+Every function that receives or returns a sequence has an argument that specifies
+whether the sequence is the noise (\code{TH\_FGN} in C, \code{"fgn"} in Python) or
+the path (\code{TH\_FBM}, \code{"fbm"}). Traffic volumes, returns and other rates
+are represented as noise, while positions, prices and other accumulated
+quantities are represented as paths.
 
-\subsection{How the library is organised}
+\subsection{Organisation of the library}
+
+The library provides three interfaces.
 
 \begin{itemize}
-\item \code{testh.h} is the interface to use from C (Section~\ref{sec:c}). It
-  works on arrays of \code{double} that the caller owns. Its functions return a
-  status code, print nothing, and never end the program, not even when memory
-  runs out.
-\item The Python package \code{testh} wraps the same functions
-  (Section~\ref{sec:python}). The same seed gives the same sequence in both
+\item \code{testh.h} is the recommended C interface (Section~\ref{sec:c}). It
+  operates on arrays of \code{double} that are allocated by the caller. Its
+  functions return a status code, produce no output and never terminate the
+  program, even when memory is exhausted.
+\item The Python package \code{testh} provides access to the same functions
+  (Section~\ref{sec:python}). A given seed produces the same sequence in both
   languages.
-\item The older \emph{process interface} (\code{proc.h}, \code{gen.h},
-  \code{est.h} and others) prints reports as it works
-  (Section~\ref{sec:process}). It ends the program on invalid arguments.
+\item The \emph{process interface} (\code{proc.h}, \code{gen.h}, \code{est.h} and
+  others) is the original interface of the library and prints reports during
+  execution (Section~\ref{sec:process}). It terminates the program when an
+  argument is invalid.
 \end{itemize}
 
-There are ten generators (Section~\ref{sec:generators}) and thirteen estimators
-(Section~\ref{sec:estimators}). All arithmetic is in double precision. Random
-numbers come from xoshiro256**, seeded with a 64-bit number, and are turned into
-normal values with the Box--Muller or the polar method.
+The library includes ten generators (Section~\ref{sec:generators}) and thirteen
+estimators (Section~\ref{sec:estimators}). All computations are performed in
+double precision. Random numbers are produced by the xoshiro256** generator,
+which is initialised with a 64-bit seed, and are transformed into normal values
+with the Box--Muller or the polar method.
 
-Streams can be used from several threads, one thread per stream. No other
-function may run in two threads at the same time, because the library keeps a
-global random number generator and global print settings.
+Streams can be used in several threads, provided that each stream is used by a
+single thread. No other function may be executed by two threads at the same time,
+because the library maintains a global random number generator and global print
+settings.
 
-\subsection{Where things are} \label{sec:layout}
+\subsection{Directory structure} \label{sec:layout}
 
-The archive published with the paper has one directory per language; the
-repository, \url{https://github.com/in4cio/testh}, holds both in one tree. The
-commands below are the same in either: run those of Section~\ref{sec:installc}
-in the \emph{C directory} and those of Section~\ref{sec:installpy} in the
-\emph{Python directory}.
+The archive published with the paper contains one directory per language, whereas
+the repository, \url{https://github.com/in4cio/testh}, contains both languages in
+a single tree. The commands in this manual are the same in both cases. The
+commands of Section~\ref{sec:installc} are executed in the \emph{C directory} and
+those of Section~\ref{sec:installpy} in the \emph{Python directory}, which are
+identified in the following table.
 
 \begin{center}
 \begin{tabular}{@{}lll@{}}
@@ -120,19 +130,20 @@ This manual & \code{userManual/} & \code{userManual/} \\
 % ---------------------------------------------------------------------------
 \section{Installation}
 
-\subsection{What it needs} \label{sec:needs}
+\subsection{Requirements} \label{sec:needs}
 
-The C library has no dependencies besides the C standard library, its
-mathematical functions (\code{libm}) and, for two functions of the process
-interface, POSIX. Table~\ref{tab:needs} lists what is needed to build and test
-it. It is tested on Linux (Ubuntu) and macOS.
+The C library depends only on the C standard library, its mathematical functions
+(\code{libm}) and, for two functions of the process interface, POSIX.
+Table~\ref{tab:needs} lists the software required to build and test the library,
+which is tested on Linux (Ubuntu) and macOS. NumPy, nanobind and
+scikit-build-core are downloaded automatically by \code{pip}.
 
 \begin{table}[htbp]
 \centering
 \caption{Requirements, and versions known to work.} \label{tab:needs}
 \begin{tabular}{@{}lll@{}}
 \toprule
- & Oldest accepted & Known to work \\
+ & Minimum version & Known to work \\
 \midrule
 \multicolumn{3}{@{}l}{\emph{C library, examples and tests}} \\
 C compiler & C11 & GCC 13.3, Clang 18.1, Apple Clang 21.0 \\
@@ -152,11 +163,10 @@ TeX & -- & TeX Live 2023 \\
 \end{tabular}
 \end{table}
 
-\code{pip} downloads NumPy, nanobind and scikit-build-core by itself.
+\subsection{C library} \label{sec:installc}
 
-\subsection{The C library} \label{sec:installc}
-
-In the C directory:
+The following commands, executed in the C directory, build, test and install the
+library.
 
 \begin{lstlisting}[language=bash]
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -166,109 +176,119 @@ cmake --install build --prefix $HOME/testh      # optional
 \end{lstlisting}
 
 The first two commands build the library \code{build/libtesth.a}, the test
-programs and the examples. The third runs the tests (Section~\ref{sec:tests}).
-The last one copies the library, the headers and a CMake package to a directory
-of your choice. These options go on the first command:
+programs and the examples. The third command runs the tests
+(Section~\ref{sec:tests}), and the last one copies the library, the headers and a
+CMake package to the specified directory. The following options can be added to
+the first command.
 
 \begin{description}
 \item[\normalfont\code{-DBUILD\_SHARED\_LIBS=ON}] builds a shared library.
-\item[\normalfont\code{-DTESTH\_BUILD\_TESTS=OFF}] leaves out the tests.
-\item[\normalfont\code{-DTESTH\_BUILD\_EXAMPLES=OFF}] leaves out the examples and
+\item[\normalfont\code{-DTESTH\_BUILD\_TESTS=OFF}] excludes the tests.
+\item[\normalfont\code{-DTESTH\_BUILD\_EXAMPLES=OFF}] excludes the examples and
   the programs of the Monte Carlo studies.
-\item[\normalfont\code{-DTESTH\_SANITIZE=ON}] checks memory accesses and
-  undefined behaviour while running (GCC and Clang). Slower.
-\item[\normalfont\code{-DTESTH\_STRICT=ON}] treats warnings, and anything that is
-  not standard C11, as errors.
+\item[\normalfont\code{-DTESTH\_SANITIZE=ON}] enables the detection of invalid
+  memory accesses and undefined behaviour during execution (GCC and Clang), which
+  increases the execution time.
+\item[\normalfont\code{-DTESTH\_STRICT=ON}] treats compiler warnings, and any
+  construct that is not standard C11, as errors.
 \end{description}
 
-To use the installed library in a program \code{prog.c}, either compile it
-directly:
+A program \code{prog.c} that uses the installed library can be compiled directly
+with the following command.
 
 \begin{lstlisting}[language=bash]
 cc -I$HOME/testh/include/testh prog.c -L$HOME/testh/lib -ltesth -lm -o prog
 \end{lstlisting}
 
-or, with CMake, configure with
-\code{-DCMAKE\_PREFIX\_PATH=\$HOME/testh} a project that contains
+Alternatively, the library can be used in a CMake project that contains the following
+lines and is configured with the option \code{-DCMAKE\_PREFIX\_PATH=\$HOME/testh}.
 
 \begin{lstlisting}
 find_package(TestH REQUIRED)
 target_link_libraries(prog PRIVATE TestH::testh)
 \end{lstlisting}
 
-Some systems install the library in \code{lib64} or a similar directory instead
-of \code{lib}.
+On some systems, the library is installed in \code{lib64} or in a similar
+directory instead of \code{lib}. In that case, the path in the first command must
+be changed accordingly.
 
-\subsection{The Python package} \label{sec:installpy}
+\subsection{Python package} \label{sec:installpy}
 
-In the Python directory:
+The following commands, executed in the Python directory, install the package.
 
 \begin{lstlisting}[language=bash]
 python3 -m venv env && . env/bin/activate       # optional
 python -m pip install .
 \end{lstlisting}
 
-This compiles the C library into the package, so it does not need
-Section~\ref{sec:installc}. To run its tests, install it with
-\code{python -m pip install ".[test]"} and see Section~\ref{sec:tests}.
+The installation compiles the C library into the package, and therefore the steps
+of Section~\ref{sec:installc} are not required. The tests of the package
+(Section~\ref{sec:tests}) require its installation with
+\code{python -m pip install ".[test]"}.
 
-\subsection{This manual}
+\subsection{User manual}
+
+This document can be produced from its \LaTeX{} sources with the following
+commands.
 
 \begin{lstlisting}[language=bash]
 cd userManual
 latexmk -pdf userManual.tex
 \end{lstlisting}
 
-Without \code{latexmk}, run \code{pdflatex userManual}, \code{bibtex userManual}
-and \code{pdflatex userManual} twice.
+If \code{latexmk} is not available, the equivalent sequence is
+\code{pdflatex userManual}, \code{bibtex userManual} and two further executions of
+\code{pdflatex userManual}.
 
 % ---------------------------------------------------------------------------
 \section{Running the supplied programs}
 
 \subsection{Examples} \label{sec:runexamples}
 
-No example asks for input, and each has a file with its expected output in the
-subdirectory \code{expected} of the examples. After building the C library:
+The examples require no input, and the expected output of each one is stored in
+the subdirectory \code{expected} of the examples. Once the C library has been
+built, the examples are executed as follows.
 
 \begin{lstlisting}[language=bash]
 build/examples/quickstart                       # run one
 ctest --test-dir build -R example               # run all and compare
 \end{lstlisting}
 
-The Python examples print the same as the C ones. In their directory:
+The Python examples produce the same output as the C examples and are executed in
+their own directory.
 
 \begin{lstlisting}[language=bash]
 python quickstart.py
 \end{lstlisting}
 
+The following table summarises the examples. The tests compare the numerical
+results with a tolerance of 0.002, because the last digits of functions such as
+the logarithm differ between systems.
+
 \begin{center}
 \begin{tabular}{@{}lL{8.2cm}l@{}}
 \toprule
-Program & What it shows & Section \\
+Program & Content & Section \\
 \midrule
-\code{quickstart} & a sequence and every estimator & \ref{sec:quickstart} \\
-\code{datafile} & data from a file, confidence intervals, choice of scales & \ref{sec:datafile} \\
-\code{loglog} & the points and the line behind an estimate & \ref{sec:loglog} \\
-\code{stream} & a sequence of unknown length & \ref{sec:stream} \\
-\code{aggregate} & estimates at several time scales & \ref{sec:aggregate} \\
-\code{generators} & every generator & \ref{sec:exgenerators} \\
+\code{quickstart} & generation of a sequence and application of every estimator & \ref{sec:quickstart} \\
+\code{datafile} & data from a file, confidence intervals and selection of scales & \ref{sec:datafile} \\
+\code{loglog} & points and regression line of an estimate & \ref{sec:loglog} \\
+\code{stream} & generation of a sequence of unknown length & \ref{sec:stream} \\
+\code{aggregate} & estimation at several time scales & \ref{sec:aggregate} \\
+\code{generators} & application of every generator & \ref{sec:exgenerators} \\
 \code{process} & the process interface (C only) & \ref{sec:exprocess} \\
 \bottomrule
 \end{tabular}
 \end{center}
-
-The tests compare numbers with a tolerance of 0.002, because the last digits of
-functions such as the logarithm differ between systems.
-
 \subsection{Tests} \label{sec:tests}
 
-\code{ctest -{}-test-dir build} runs the C tests: values against theory for every
-generator and estimator, invalid arguments, streams, the examples, and what
-happens when each allocation of memory fails. It takes under a minute. Two
-tests are expected to fail at $H = 0.3$, and count as passed when they do:
-\code{rs} is biased there, and \code{ebp} gives no estimate.
-
-The Python tests are run with
+The C tests are executed with \code{ctest -{}-test-dir build} and take less than
+one minute. They compare the results of every generator and estimator with
+theoretical values, and verify the handling of invalid arguments, the streams, the
+examples and the behaviour of the library when each memory allocation fails. Two
+tests are expected to fail at $H = 0.3$, and are reported as passed when they do,
+because \code{rs} is biased and \code{ebp} produces no estimate at that value.
+The Python tests are executed with one of the following commands.
 
 \begin{lstlisting}[language=bash]
 python -m pytest tests                  # archive
@@ -277,9 +297,10 @@ python -m pytest python/tests           # repository
 
 \subsection{Monte Carlo studies}
 
-The C directory also builds the programs behind the accuracy results,
-\code{testh\_benchmark} and \code{testh\_aggregation}. Each prints a table in CSV
-format for one generator, value of $H$ and length:
+The build of the C directory also produces \code{testh\_benchmark} and
+\code{testh\_aggregation}, the programs used to obtain the accuracy results. Each
+program prints a table in CSV format for one generator, one value of $H$ and one
+length, as in the following examples.
 
 \begin{lstlisting}[language=bash]
 # GENERATOR H LENGTH REPLICATIONS SEED ESTIMATORS
@@ -288,85 +309,92 @@ build/testh_benchmark davies-harte 0.7 512 20 1 rs,whittle --header
 build/testh_aggregation msc 0.7 4096 5 1 1,4,16 whittle,wavelet --header
 \end{lstlisting}
 
-The columns are the number of replications (\code{reps}) and of successful
-estimates (\code{ok}), the mean, bias, standard deviation and root mean squared
-error of the estimates and, for the first program, the mean standard error, the
-coverage of the 95\% interval and the seconds per estimate. The expected
-output of these two commands with a few more estimators is in the files
-\code{benchmark.txt} and \code{aggregation.txt} of \code{examples/expected}; an
-asterisk stands for a time.
+The columns contain the number of replications (\code{reps}), the number of
+successful estimates (\code{ok}), and the mean, bias, standard deviation and root
+mean squared error of the estimates. The first program also reports the mean
+standard error, the coverage of the 95\% interval and the time per estimate in
+seconds. The expected output of these two commands, with some additional
+estimators, is stored in the files \code{benchmark.txt} and \code{aggregation.txt}
+of \code{examples/expected}, in which an asterisk replaces each time measurement.
 
 \subsection{Results of the paper} \label{sec:replication}
 
-The archive published with the paper has the programs that reproduce its tables
-and figures, with their data and expected results, in
-\code{Python/replication/}. The file \code{README.md} there says how to run them
-and how long they take.
+The replication programs, which reproduce the tables and figures of the paper, are
+provided in the directory \code{Python/replication/} of the archive, together with
+their data and expected results. The file \code{README.md} in that directory
+describes their execution and the time that they require.
 
 % ---------------------------------------------------------------------------
 \section{Examples}
 
-\subsection{A sequence and every estimator} \label{sec:quickstart}
+\subsection{Generation and estimation} \label{sec:quickstart}
 
-In C, the caller provides the array and checks the status:
+This example generates a sequence with $H = 0.8$ and applies every estimator to
+it. In C, the caller provides the array and verifies the returned status.
 
 \cexample{quickstart}
 
-In Python:
+The equivalent program in Python is the following.
 
 \pyexample{quickstart}
 
-Both print
+Both programs print the following output.
 
 \outputof{quickstart}
 
-The columns are the estimate of $H$, its standard error and the coefficient of
-determination of the line that the estimate comes from; a dash means that the
-method does not have one. The true value is 0.8.
+The columns contain the estimate of $H$, its standard error and the coefficient of
+determination of the regression line from which the estimate is obtained. A dash
+indicates that the method does not provide the corresponding value.
 
 \subsection{Data from a file} \label{sec:datafile}
 
-The functions of \code{testh.h} take arrays, so a program reads its data in any
-way it likes. The example \code{datafile} reads a text file with one number per
-line, in which lines that start with \code{\#} are comments:
+The functions of \code{testh.h} operate on arrays, and therefore a program can
+read its data from any source. The example \code{datafile} reads a text file with
+one number per line, in which the lines that start with \code{\#} are comments.
+The supplied data file starts with the following description.
 
 \begin{lstlisting}[style=out]
-# Made-up traffic for the datafile example: kilobytes per 10 ms, 4096 values.
+# Simulated traffic for the datafile example: kilobytes per 10 ms, 4096 values.
 # ARFIMA(1, d, 0) with H = 0.8 and phi = 0.5, scaled to mean 120.
 \end{lstlisting}
 
-It prints estimates with 95\% intervals, $\hat H \pm 1.96$ standard errors:
+The program prints the estimates with 95\% intervals, computed as
+$\hat H \pm 1.96$ standard errors.
 
 \pyexample{datafile}
 
-\code{python datafile.py mydata.txt} runs it on another file; the C program,
-\code{datafile.c}, takes the same arguments. With the supplied data:
+Another file can be analysed with \code{python datafile.py mydata.txt}, and the C
+program \code{datafile.c} accepts the same arguments. The supplied data produce
+the following output.
 
 \outputof{datafile}
 
-This shows how to deal with data that are self-similar only at large scales. The
-sequence has $H = 0.8$, but neighbouring values are more correlated than in fGn.
-\code{whittle} assumes fGn at all scales; the best fit is at $H = 1$, the end of
-its range, so it reports that it has no estimate. The wavelet estimate falls as
-the smallest scales are left out, and its interval contains 0.8 from octave 4.
-From there on, the changes are within the standard errors, which grow. So octave
-4 is a good first octave here, and \code{local-whittle}, which only uses low
-frequencies, agrees with it.
+This example illustrates the analysis of data that are self-similar only at large
+scales. The sequence has $H = 0.8$, but the correlation between neighbouring values
+is stronger than in fGn. The estimator \code{whittle} assumes fGn at all scales.
+Since its best fit is at $H = 1$, the limit of the search range, it reports that no
+estimate is available. The wavelet estimate decreases as the smallest scales are
+excluded, and its interval contains 0.8 from octave 4 onwards. Beyond that octave,
+the changes in the estimate are smaller than the standard errors, which increase.
+Octave 4 is therefore an adequate first octave for these data, and the result is
+consistent with that of \code{local-whittle}, which uses only low frequencies.
 
-\subsection{The points behind an estimate} \label{sec:loglog}
+\subsection{Points and regression line of an estimate} \label{sec:loglog}
 
-Eight estimators fit a line to points on logarithmic scales. In C,
-\code{th\_estimate\_loglog} returns the points, and the caller frees them:
+Eight estimators fit a line to points on logarithmic scales. In C, the function
+\code{th\_estimate\_loglog} returns these points, and the caller must release them.
 
 \cexample{loglog}
 
+The program prints the following output.
+
 \outputof{loglog}
 
-In Python, \code{loglog=True} returns them:
+In Python, the points are returned when the argument \code{loglog=True} is given.
 
 \pyexample{loglog}
 
-They can be plotted directly:
+The points and the line can then be plotted, for example with Matplotlib.
 
 \begin{lstlisting}[language=Python]
 import matplotlib.pyplot as plt
@@ -377,46 +405,63 @@ plt.title(f"H = {r.h:.3f}, R2 = {r.r2:.3f}")
 plt.show()
 \end{lstlisting}
 
-\subsection{A sequence of unknown length} \label{sec:stream}
+\subsection{Sequences of unknown length} \label{sec:stream}
+
+A stream generates a sequence in successive blocks, and its total length does not
+have to be specified in advance. The following program illustrates its use in C.
 
 \cexample{stream}
 
+The program prints the following output.
+
 \outputof{stream}
 
-In Python, a stream can also be read one value at a time:
+In Python, the values of a stream can also be read individually.
 
 \pyexample{stream}
 
-\subsection{Several time scales} \label{sec:aggregate}
+\subsection{Estimation at several time scales} \label{sec:aggregate}
 
-If a sequence is exactly self-similar, its averages over blocks of $m$ values
-have the same $H$ for every $m$. This example averages a sequence with $H = 0.7$
-and some short memory:
+If a sequence is exactly self-similar, its averages over blocks of $m$ values have
+the same $H$ for every $m$. This example computes block averages of a sequence with
+$H = 0.7$ and short-range correlation.
 
 \pyexample{aggregate}
 
+The program prints the following output.
+
 \outputof{aggregate}
 
-\code{whittle} is far off at $m = 1$ and close to 0.7 from $m = 16$, where the
-short memory has faded. Larger blocks leave fewer values, so the estimates
-become less precise.
+The estimate of \code{whittle} deviates considerably from the true value at $m = 1$
+and is close to 0.7 from $m = 16$ onwards, where the effect of the short-range
+correlation is no longer relevant. Larger blocks result in fewer values, which
+reduces the precision of the estimates.
 
-\subsection{Every generator} \label{sec:exgenerators}
+\subsection{Application of every generator} \label{sec:exgenerators}
+
+This example generates one sequence with each generator and estimates its Hurst
+parameter.
 
 \pyexample{generators}
 
+The program prints the following output.
+
 \outputof{generators}
 
-The value of $H$ asked for is 0.7, but \code{gaussian} is always white noise
-($H = 0.5$). \code{arfima} was given short memory, which
-\code{whittle} takes for a larger $H$. \code{renewal} approaches self-similarity
-only at large scales and for many sources.
+The requested value of $H$ is 0.7, but \code{gaussian} always generates white noise
+($H = 0.5$). The \code{arfima} sequence was generated with short-range correlation,
+which \code{whittle} interprets as a larger $H$. The \code{renewal} generator
+approaches self-similarity only at large scales and with a large number of sources.
 
-\subsection{The process interface} \label{sec:exprocess}
+\subsection{Process interface} \label{sec:exprocess}
+
+This example uses the functions of the process interface, which is available only
+in C.
 
 \cexample{process}
 
-It prints the parameters and the points of each fit; the end of the output is
+The program prints the parameters and the points of each fit. The final part of the
+output is the following.
 
 \lstinputlisting[style=out, firstline=78]{\cex/expected/process.txt}
 
@@ -425,12 +470,12 @@ It prints the parameters and the points of each fit; the end of the output is
 
 \subsection{Generators} \label{sec:generators}
 
-Table~\ref{tab:gen} lists the generators. The Python name is also what
-\code{th\_generator\_name} returns.
+Table~\ref{tab:gen} lists the generators. The names in the first column are used in
+Python and are also returned by the C function \code{th\_generator\_name}.
 
 \begin{table}[htbp]
 \centering
-\caption{Generators. $n$ is the length, $q$ the option \code{msc\_lags}.} \label{tab:gen}
+\caption{Generators, where $n$ is the length and $q$ is the option \code{msc\_lags}.} \label{tab:gen}
 \small
 \begin{tabular}{@{}lllL{4.7cm}l@{}}
 \toprule
@@ -459,21 +504,23 @@ Python name & C constant & $H$ & Method & Cost \\
 \end{tabular}
 \end{table}
 
-``Exact'' means that the values have exactly the covariance of fGn. The noise has
-mean 0 and variance 1, except \code{arfima}, whose innovations have variance 1.
-As a path, a sequence is the partial sums of the noise. Its first value is the
-first value of the noise.
+In the table, ``exact'' indicates that the generated values have exactly the
+covariance of fGn. The noise has mean 0 and variance 1, except for \code{arfima},
+whose innovations have variance 1. When a path is requested, the sequence contains
+the partial sums of the noise, and its first value is the first value of the noise.
 
 \subsection{Estimators} \label{sec:estimators}
 
-Table~\ref{tab:est} lists the estimators. Those with a line also return $R^2$ and
-the points; those with SE also return a standard error. $R^2$ says how well the
-points of one method follow a line. It does not say which method is better:
-for the periodogram-based ones it is near 0 at $H = 0.5$, where the line is flat.
+Table~\ref{tab:est} lists the estimators. Those marked in the column ``Line'' also
+return $R^2$ and the points of the fit, and those marked in the column ``SE'' also
+return a standard error. The value of $R^2$ measures how closely the points of one
+method follow a line. It is not a criterion for the comparison of methods, since
+for the periodogram-based estimators it is close to 0 at $H = 0.5$, where the line
+is horizontal.
 
 \begin{table}[htbp]
 \centering
-\caption{Estimators.} \label{tab:est}
+\caption{Estimators, where ``SE'' denotes the standard error.} \label{tab:est}
 \small
 \begin{tabular}{@{}llL{6.9cm}cc@{}}
 \toprule
@@ -503,76 +550,98 @@ Python name & C constant & Method & Line & SE \\
 \end{tabular}
 \end{table}
 
-If the input is a path, its increments are used, with the first value taken as
-the first increment; only \code{ebp} works on the path itself.
+If the input is a path, the estimators use its increments, and the first value is
+taken as the first increment. The exception is \code{ebp}, which operates on the
+path itself.
 
-\subsection{Which method to use} \label{sec:choose}
+\subsection{Selection of a method} \label{sec:choose}
 
-\paragraph{Generating} Use \code{davies-harte} for exact fGn when the length is
-known. It is fast up to millions of values. When it is not known, use a stream of
-\code{msc}. \code{fbm-sga} and \code{3spg} are other streams, with less memory
-per stream. Use \code{arfima} to test how an estimator reacts to short memory.
+For the generation of fGn of known length, \code{davies-harte} is recommended,
+since it is exact and remains efficient for millions of values. If the length is
+not known in advance, a stream of \code{msc} is recommended. The generators
+\code{fbm-sga} and \code{3spg} can also be used as streams and require less memory
+per stream. The generator \code{arfima} is suitable for evaluating the sensitivity
+of an estimator to short-range correlation.
 
-\paragraph{Estimating} If the data can be taken for fGn, \code{whittle} is the
-most accurate at a low cost; \code{mle} is about as accurate and only worth its
-cost for short sequences. If the data may have other structure at short scales,
-which is usual for measurements, use \code{wavelet} and \code{local-whittle}, and
-see whether they agree with each other and with \code{whittle} on block means
-(Section~\ref{sec:aggregate}). The other methods are there for comparison with
-published results; they are less accurate and some are biased, for example
-\code{rs} towards 0.7 and \code{vt} and \code{amt} downwards at large $H$.
+For the estimation of $H$ from data that can be modelled as fGn, \code{whittle} is
+the most accurate method with a low computational cost. The accuracy of \code{mle}
+is similar, and its cost is justified only for short sequences. Measured data
+usually have a different structure at short scales. In this case, \code{wavelet} and
+\code{local-whittle} should be used, and their estimates should be compared with
+each other and with those of \code{whittle} on block means
+(Section~\ref{sec:aggregate}). The remaining methods are provided for comparison
+with published results. They are less accurate, and some are biased, for example
+\code{rs} towards 0.7, and \code{vt} and \code{amt} downwards at large $H$.
 
-A trend, a change of level or a daily cycle looks like a large $H$ to every
-estimator. Plot the data first, and estimate over periods without them.
+Trends, level changes and daily cycles increase the estimate of $H$ in every
+method. The data should therefore be plotted before the estimation, and the
+estimators should be applied to periods without these effects.
 
-\subsection{Choosing the parameters} \label{sec:parameters}
+\subsection{Selection of the parameters} \label{sec:parameters}
 
-The defaults suit sequences of about $10^3$ to $10^6$ values close to fGn.
+The default values are adequate for sequences of approximately $10^3$ to $10^6$
+values that are close to fGn. The following list describes the effect of each
+parameter and when its value should be changed.
 
 \begin{description}
-\item[Length] At least 64 values, and 256 for \code{periodogram}. Expect a
-  standard error at $H = 0.7$ of about 0.015 for \code{whittle}, 0.025 for
-  \code{wavelet} and 0.05 for \code{local-whittle} with 2048 values. With 32,768
-  they are 0.004, 0.006 and 0.018. \code{ebp} needs $2^{16}$ values or more, and
-  $H > 0.3$. \code{mle} takes about half a second for 4096 values and four times as
-  long for twice as many, so minutes for 65,536.
+\item[Length] The minimum length is 64 values, or 256 for \code{periodogram}. At
+  $H = 0.7$ and with 2048 values, the standard error is approximately 0.015 for
+  \code{whittle}, 0.025 for \code{wavelet} and 0.05 for \code{local-whittle}. With
+  32,768 values, it is 0.004, 0.006 and 0.018, respectively. The estimator
+  \code{ebp} requires at least $2^{16}$ values and $H > 0.3$. The execution time of
+  \code{mle} is approximately half a second for 4096 values and increases by a
+  factor of four when the length doubles, which results in several minutes for
+  65,536 values.
 \item[Smallest scale] (\code{scale\_min\_log2}, \code{scale\_min}) For
-  \code{wavelet}, the first octave. Raise it until the estimate changes by less
-  than its standard error, as in Section~\ref{sec:datafile}. Each step doubles
-  the variance, roughly. For \code{rs}, \code{vt} and \code{amt}, the smallest
-  block is $2^{\text{min}}$ values; the bias of \code{rs} is largest with small blocks,
-  so 4 or 5 is somewhat better than the default 2 if the sequence is long.
-\item[Largest scale] (\code{scale\_max\_log2}, \code{scale\_max}) 0 chooses the
-  largest scale with 8 blocks. Lower it if the last points of the log-log plot
-  scatter. At least three scales are needed.
-\item[Bandwidth] (\code{bandwidth\_exponent}, \code{bandwidth}) \code{gph} and
-  \code{local-whittle} use the lowest $n^b$ frequencies. A smaller $b$ is safer
-  against short memory and less precise: the standard error of
-  \code{local-whittle} is $1/(2 n^{b/2})$. Try 0.5 to 0.8. There must be at least
-  8 frequencies.
-\item[Vanishing moments] (\code{wavelet\_moments}) 1, the Haar wavelet, is
-  unbiased on fGn for every $H$. With 2 to 4 the estimate ignores polynomial
-  trends, but is too low for $H < 0.5$ unless the first octave is raised.
-\item[Moment] (\code{moment}) The order of the moment of \code{amt}. 2 gives
-  \code{vt}. High orders depend on few extreme values.
-\item[Levels] (\code{levels}) Of \code{fbm-sga} (a power of two) and \code{3spg}.
-  The correlation of \code{fbm-sga} covers $2^{\text{levels}}$ values, so use at least
-  $\log_2 n$. The default, 16, covers 65,536 values, and 32 any practical length.
+  \code{wavelet}, this parameter is the first octave. It should be increased until
+  the estimate changes by less than its standard error, as in
+  Section~\ref{sec:datafile}. Each increment approximately doubles the variance.
+  For \code{rs}, \code{vt} and \code{amt}, the smallest block has
+  $2^{\text{min}}$ values. The bias of \code{rs} is largest with small blocks, and
+  therefore a value of 4 or 5 is preferable to the default value of 2 for long
+  sequences.
+\item[Largest scale] (\code{scale\_max\_log2}, \code{scale\_max}) The value 0
+  selects the largest scale with 8 blocks. A smaller scale should be used if the last
+  points of the log-log plot are scattered. At least three scales are required.
+\item[Bandwidth] (\code{bandwidth\_exponent}, \code{bandwidth}) The estimators
+  \code{gph} and \code{local-whittle} use the lowest $n^b$ frequencies. A smaller
+  $b$ reduces the influence of short-range correlation, but also the precision,
+  since the standard error of \code{local-whittle} is $1/(2 n^{b/2})$. Values
+  between 0.5 and 0.8 are recommended. At least 8 frequencies are required.
+\item[Vanishing moments] (\code{wavelet\_moments}) The value 1 corresponds to the
+  Haar wavelet, which is unbiased on fGn for every $H$. With values from 2 to 4, the
+  estimate is not affected by polynomial trends, but it is too low for $H < 0.5$
+  unless the first octave is increased.
+\item[Moment] (\code{moment}) This parameter is the order of the moment of
+  \code{amt}. The value 2 is equivalent to \code{vt}. High orders depend on a small
+  number of extreme values.
+\item[Levels] (\code{levels}) This parameter applies to \code{fbm-sga}, for which it
+  must be a power of two, and to \code{3spg}. The correlation of \code{fbm-sga}
+  extends over $2^{\text{levels}}$ values, and therefore at least $\log_2 n$ levels
+  should be used. The default value of 16 covers 65,536 values, and a value of 32
+  covers any practical length.
 \item[Lags and window of \code{msc}] (\code{msc\_lags}, \code{msc\_window\_log2})
-  More lags bring the covariance at short lags closer to that of fGn, and cost
-  time in proportion. A stream keeps $2^w$ values in memory, 8 MB for $w = 20$;
-  choose a window longer than the scales that matter.
-\item[Sources] (\code{renewal\_sources}) The more sources, the closer to Gaussian
-  \code{renewal} is, at a cost in proportion.
+  A larger number of lags approximates the covariance of fGn at short lags more
+  closely, with a proportional increase in execution time. A stream stores $2^w$
+  values in memory, which corresponds to 8 MB for $w = 20$. The window should be
+  longer than the largest scale of interest.
+\item[Sources] (\code{renewal\_sources}) A larger number of sources brings the
+  distribution of \code{renewal} closer to Gaussian, with a proportional increase in
+  execution time.
 \end{description}
 
 % ---------------------------------------------------------------------------
-\section{Reference: C} \label{sec:c}
+\section{C reference} \label{sec:c}
 
-\code{\#include "testh.h"} declares everything in this section. The macro
-\code{TESTH\_API\_VERSION} is 3 in this version. The header can be used from C++.
+The functions, types and constants of this section are declared in \code{testh.h},
+which can also be included in C++ programs. The macro \code{TESTH\_API\_VERSION} has
+the value 3 in this version.
 
 \subsection{Status codes} \label{sec:status}
+
+The functions report their result with one of the following status codes. After an
+error, all memory allocated by the library has been released, and the library can
+continue to be used.
 
 \begin{center}
 \begin{tabular}{@{}lL{10.5cm}@{}}
@@ -586,18 +655,16 @@ The defaults suit sequences of about $10^3$ to $10^6$ values close to fGn.
 \code{TH\_ESHORT} & sequence too short for the method or its options, or longer than
   268,435,455 values \\
 \code{TH\_ENOMEM} & out of memory \\
-\code{TH\_EFAILED} & the method could not produce an estimate, for example on constant data or
-  because the best $H$ is at the end of the range searched \\
+\code{TH\_EFAILED} & the method could not produce an estimate, for example with constant
+  data or because the best $H$ is at the limit of the search range \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-After an error, the library has freed what it allocated and can be used again.
-
 \begin{lstlisting}[language=C]
 const char *th_status_message (th_status s);
 \end{lstlisting}
-Returns a description of \code{s} in English. Do not free it.
+Returns a description of \code{s} in English. The returned string must not be freed.
 
 \subsection{Generating a sequence}
 
@@ -605,17 +672,18 @@ Returns a description of \code{s} in English. Do not free it.
 th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
     uint64_t seed, const th_gen_options *opts, double *out);
 \end{lstlisting}
-Fills an array with a sequence.
+Fills an array with a generated sequence.
 \begin{args}\raggedright
 \argm{g} the generator, one of the constants in Table~\ref{tab:gen}.
-\argm{h} the Hurst parameter, in the range given there. \code{TH\_GEN\_GAUSSIAN}
-  ignores it.
-\argm{n} how many values, at least 1.
+\argm{h} the Hurst parameter, in the range given in the same table. It is ignored by
+  \code{TH\_GEN\_GAUSSIAN}.
+\argm{n} the number of values, at least 1.
 \argm{sig} \code{TH\_FGN} for the noise or \code{TH\_FBM} for the path.
-\argm{seed} any number. The same arguments always give the same sequence.
-\argm{opts} the options, or \code{NULL} for the defaults.
-\argm{out} array with room for \code{n} values. After an error its contents are
-  undefined.
+\argm{seed} the seed, which can be any 64-bit number. The same arguments always
+  produce the same sequence.
+\argm{opts} the options, or \code{NULL} for the default values.
+\argm{out} an array with space for \code{n} values. Its contents are undefined after
+  an error.
 \end{args}
 Returns \code{TH\_OK}, \code{TH\_EINVAL}, \code{TH\_EDOMAIN}, \code{TH\_ESHORT}
 (\code{n} too large), \code{TH\_ENOMEM} or \code{TH\_EFAILED}.
@@ -623,13 +691,15 @@ Returns \code{TH\_OK}, \code{TH\_EINVAL}, \code{TH\_EDOMAIN}, \code{TH\_ESHORT}
 \begin{lstlisting}[language=C]
 th_gen_options th_gen_default_options (void);
 \end{lstlisting}
-Returns the default options. To change some, start from these:
+Returns the default options, which can then be modified as in the following example.
 
 \begin{lstlisting}[language=C]
 th_gen_options o = th_gen_default_options ();
 o.arfima_phi = 0.5;
 st = th_generate (TH_GEN_ARFIMA, 0.7, 1000, TH_FGN, 1, &o, x);
 \end{lstlisting}
+
+The following table describes the fields of the structure.
 
 \begin{center}
 \begin{tabular}{@{}llllL{5.1cm}@{}}
@@ -640,9 +710,9 @@ Field of \code{th\_gen\_options} & Type & Default & Range & Used by \\
 \code{levels} & \code{int} & 16 & 1--32, 2--32 & \code{fbm-sga} (a power of two), \code{3spg}: levels \\
 \code{arfima\_phi} & \code{double} & 0 & $(-1, 1)$ & \code{arfima}: autoregressive coefficient \\
 \code{arfima\_theta} & \code{double} & 0 & $(-1, 1)$ & \code{arfima}: moving-average coefficient \\
-\code{msc\_lags} & \code{int} & 16 & 1--64 & \code{msc}: how many of the last values are used singly \\
-\code{msc\_window\_log2} & \code{int} & 0 & 0--40 & \code{msc}: looks back over $2^w$ values; 0
-  is the whole past \\
+\code{msc\_lags} & \code{int} & 16 & 1--64 & \code{msc}: number of most recent values used individually \\
+\code{msc\_window\_log2} & \code{int} & 0 & 0--40 & \code{msc}: window of $2^w$ past values; 0
+  selects the entire past \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -653,43 +723,44 @@ Field of \code{th\_gen\_options} & Type & Default & Range & Used by \\
 th_status th_stream_open (th_stream **s, th_generator g, double h,
     th_signal sig, uint64_t seed, const th_gen_options *opts);
 \end{lstlisting}
-Opens a stream.
+Opens a stream, which produces the same values as \code{th\_generate} with the same
+seed and options.
 \begin{args}\raggedright
-\argm{s} where to store the stream; \code{NULL} is stored after an error.
+\argm{s} the address where the stream is stored. After an error, \code{NULL} is
+  stored.
 \argm{g} \code{TH\_GEN\_MSC}, \code{TH\_GEN\_FBM\_SGA}, \code{TH\_GEN\_3SPG} or
-  \code{TH\_GEN\_GAUSSIAN}. The other generators return \code{TH\_EINVAL}.
-\argm{h, sig, seed} as for \code{th\_generate}.
+  \code{TH\_GEN\_GAUSSIAN}. The other generators result in \code{TH\_EINVAL}.
+\argm{h, sig, seed} as in \code{th\_generate}.
 \argm{opts} the options, or \code{NULL} for \code{th\_stream\_default\_options ()}.
 \end{args}
 Returns \code{TH\_OK}, \code{TH\_EINVAL}, \code{TH\_EDOMAIN} or \code{TH\_ENOMEM}.
-A stream gives the same values as \code{th\_generate} with the same seed and
-options.
 
 \begin{lstlisting}[language=C]
 th_status th_stream_next (th_stream *s, double *out, size_t n);
 \end{lstlisting}
-Writes the next \code{n} values of the stream \code{s} to \code{out}, which has
-room for them. \code{n} may be 0, and the sequence does not depend on how it is
-split into calls. Returns \code{TH\_OK}, or \code{TH\_EINVAL} for a null pointer.
+Writes the next \code{n} values of the stream \code{s} to \code{out}, which must have
+space for them. The value of \code{n} can be 0, and the generated sequence does not
+depend on how it is divided into calls. Returns \code{TH\_OK}, or \code{TH\_EINVAL}
+if a pointer is null.
 
 \begin{lstlisting}[language=C]
 void th_stream_close (th_stream *s);
 \end{lstlisting}
-Frees a stream. \code{s} may be \code{NULL}.
+Closes a stream and releases its memory. The argument \code{s} can be \code{NULL}.
 
 \begin{lstlisting}[language=C]
 th_gen_options th_stream_default_options (void);
 \end{lstlisting}
-Returns the default options of a stream: those of
-\code{th\_gen\_default\_options}, with \code{levels = 32} and
-\code{msc\_window\_log2 = 20}. \code{fbm-sga} starts again, independent of the past,
-every $2^{\text{levels}}$ values. \code{msc} loses correlation gradually beyond its window,
-which cannot be 0 in a stream.
+Returns the default options of a stream, which are those of
+\code{th\_gen\_default\_options} with \code{levels = 32} and
+\code{msc\_window\_log2 = 20}. In a stream, \code{fbm-sga} restarts every
+$2^{\text{levels}}$ values, independently of the previous values. The correlation of
+\code{msc} decreases gradually beyond its window, which cannot be 0 in a stream.
 
 \begin{lstlisting}[language=C]
 int th_generator_can_stream (th_generator g);
 \end{lstlisting}
-Returns 1 if generator \code{g} can be opened as a stream, and 0 otherwise.
+Returns 1 if the generator \code{g} can be opened as a stream, and 0 otherwise.
 
 \subsection{Estimating the Hurst parameter}
 
@@ -700,25 +771,28 @@ th_status th_estimate (th_estimator e, const double *x, size_t n,
 Estimates $H$ from a sequence.
 \begin{args}\raggedright
 \argm{e} the estimator, one of the constants in Table~\ref{tab:est}.
-\argm{x} the sequence; it is not changed. All values must be finite.
-\argm{n} its length, at least 64.
-\argm{sig} \code{TH\_FGN} if \code{x} is the noise, \code{TH\_FBM} if it is the path.
-\argm{opts} the options, or \code{NULL} for the defaults.
-\argm{res} where to store the result.
+\argm{x} the sequence, which is not modified. All values must be finite.
+\argm{n} the length of the sequence, at least 64.
+\argm{sig} \code{TH\_FGN} if \code{x} is the noise, or \code{TH\_FBM} if it is the path.
+\argm{opts} the options, or \code{NULL} for the default values.
+\argm{res} the address where the result is stored.
 \end{args}
 Returns \code{TH\_OK}, \code{TH\_EINVAL}, \code{TH\_ESHORT}, \code{TH\_ENOMEM} or
-\code{TH\_EFAILED}. The fields of \code{th\_result}, all of type \code{double}, are
+\code{TH\_EFAILED}. The structure \code{th\_result} has the following fields, all of
+type \code{double}.
 \begin{args}\raggedright
-\argm{h} the estimate, NaN after an error. The estimators that fit a line can
-  give values outside $(0, 1)$.
-\argm{se} its standard error, NaN if the estimator does not have one.
-\argm{r2} the coefficient of determination of the line, NaN if there is none.
+\argm{h} the estimate, or NaN after an error. The estimators that fit a line can
+  produce values outside $(0, 1)$.
+\argm{se} the standard error of the estimate, or NaN if the estimator does not
+  provide one.
+\argm{r2} the coefficient of determination of the line, or NaN if the estimator does
+  not fit a line.
 \end{args}
 
 \begin{lstlisting}[language=C]
 th_est_options th_est_default_options (void);
 \end{lstlisting}
-Returns the default options.
+Returns the default options, which are described in the following table.
 
 \begin{center}
 \begin{tabular}{@{}llllL{5.4cm}@{}}
@@ -727,12 +801,12 @@ Field of \code{th\_est\_options} & Type & Default & Range & Used by \\
 \midrule
 \code{scale\_min\_log2} & \code{int} & 2 & 1--30 & \code{rs}, \code{vt}, \code{amt}: smallest block,
   $2^{\text{min}}$; \code{wavelet}: first octave \\
-\code{scale\_max\_log2} & \code{int} & 0 & $\ge$ min + 2 & largest block, or last octave; 0 is the
-  largest with 8 blocks \\
+\code{scale\_max\_log2} & \code{int} & 0 & $\ge$ min + 2 & largest block, or last octave; 0 selects
+  the largest scale with 8 blocks \\
 \code{moment} & \code{int} & 1 & $\ge 1$ & \code{amt}: order of the moment \\
 \code{ebp\_levels} & \code{int} & 24 & 6--60 & \code{ebp}: levels of the crossing tree \\
-\code{bandwidth\_exponent} & \code{double} & 0.65 & $(0, 1)$ & \code{gph}, \code{local-whittle}: use
-  the lowest $n^b$ frequencies \\
+\code{bandwidth\_exponent} & \code{double} & 0.65 & $(0, 1)$ & \code{gph}, \code{local-whittle}: the
+  lowest $n^b$ frequencies are used \\
 \code{wavelet\_moments} & \code{int} & 1 & 1--4 & \code{wavelet}: vanishing moments \\
 \bottomrule
 \end{tabular}
@@ -742,18 +816,24 @@ Field of \code{th\_est\_options} & Type & Default & Range & Used by \\
 th_status th_estimate_loglog (th_estimator e, const double *x, size_t n,
     th_signal sig, const th_est_options *opts, th_result *res, th_loglog *ll);
 \end{lstlisting}
-The same as \code{th\_estimate}, and also stores the points and the line in
-\code{ll}, unless it is \code{NULL}. The function overwrites \code{ll} and allocates its arrays;
-free them with \code{th\_loglog\_free}. After an error, and for estimators
-without a line, \code{ll} is empty. The fields of \code{th\_loglog} are
+Performs the same estimation as \code{th\_estimate} and also stores the points and the
+line in \code{ll}, unless \code{ll} is \code{NULL}. The function overwrites \code{ll}
+and allocates its arrays, which must be released with \code{th\_loglog\_free}. After
+an error, and for the estimators that do not fit a line, \code{ll} is empty. The
+structure \code{th\_loglog} has the following fields.
 \begin{args}\raggedright
 \argm{size\_t n} the number of points.
-\argm{double *x, *y} the points, already on logarithmic scales.
-\argm{double *weight} their weights in the fit. A weight of 0 marks a point outside
-  the range of the fit.
-\argm{double slope, intercept} the line, $y = \text{intercept} + \text{slope} \cdot x$.
-\argm{double r2} its coefficient of determination, NaN if all \code{y} are equal.
+\argm{double *x, *y} the coordinates of the points, already on logarithmic scales.
+\argm{double *weight} the weights of the points in the fit. A weight of 0 identifies a
+  point outside the range of the fit.
+\argm{double slope, intercept} the parameters of the line,
+  $y = \text{intercept} + \text{slope} \cdot x$.
+\argm{double r2} the coefficient of determination of the line, or NaN if all values of
+  \code{y} are equal.
 \end{args}
+
+The following table defines the coordinates of the points for each estimator and the
+relation between the slope and $H$.
 
 \begin{center}
 \begin{tabular}{@{}lL{4.3cm}L{4.8cm}l@{}}
@@ -775,7 +855,7 @@ Estimator & \code{x} & \code{y} & $H$ \\
 \begin{lstlisting}[language=C]
 void th_loglog_free (th_loglog *ll);
 \end{lstlisting}
-Frees the arrays and leaves \code{ll} empty.
+Releases the arrays and leaves \code{ll} empty.
 
 \subsection{Names}
 
@@ -784,30 +864,31 @@ const char *th_generator_name (th_generator g);
 const char *th_estimator_name (th_estimator e);
 \end{lstlisting}
 Return the names in Tables~\ref{tab:gen} and~\ref{tab:est}, or \code{NULL} for an
-unknown value. Generators are numbered from 0 and estimators from 1, without
-gaps, so a loop until \code{NULL} visits all of them.
+unknown value. The generators are numbered consecutively from 0 and the estimators
+from 1, and therefore a loop that ends at \code{NULL} covers all of them.
 
 % ---------------------------------------------------------------------------
-\section{Reference: Python} \label{sec:python}
+\section{Python reference} \label{sec:python}
 
-\code{import testh} gives the functions below. Arguments after the \code{*} must
-be named. The options have the defaults and ranges of Section~\ref{sec:c}.
-
-Invalid arguments, a wrong $H$ and a sequence that is too short raise
-\code{ValueError}; a method that cannot produce an estimate raises
-\code{RuntimeError}; running out of memory raises \code{MemoryError}.
+The module \code{testh} provides the functions described in this section. The
+arguments after the \code{*} must be passed by name, and the options have the
+default values and ranges given in Section~\ref{sec:c}. The exception
+\code{ValueError} is raised when an argument is invalid, when $H$ is outside the
+range of the generator and when the sequence is too short. The exception
+\code{RuntimeError} is raised when a method cannot produce an estimate, and
+\code{MemoryError} when memory is exhausted.
 
 \begin{lstlisting}[language=Python]
 testh.generate(method, h, n, *, signal="fgn", seed=None, renewal_sources=1000,
                levels=16, phi=0.0, theta=0.0, msc_lags=16, msc_window_log2=0)
 \end{lstlisting}
-Returns a sequence as a NumPy array of \code{n} values.
+Returns a generated sequence as a NumPy array of \code{n} values.
 \begin{args}\raggedright
 \argm{method} a name from Table~\ref{tab:gen}.
 \argm{h} the Hurst parameter.
-\argm{n} how many values, at least 1.
+\argm{n} the number of values, at least 1.
 \argm{signal} \code{"fgn"} for the noise or \code{"fbm"} for the path.
-\argm{seed} a whole number from 0 to $2^{64} - 1$. Without it, every call gives a
+\argm{seed} an integer from 0 to $2^{64} - 1$. If it is omitted, every call produces a
   different sequence.
 \argm{renewal\_sources, levels, msc\_lags, msc\_window\_log2} the
   options with the same names in C.
@@ -818,59 +899,62 @@ Returns a sequence as a NumPy array of \code{n} values.
 testh.Stream(method, h, *, signal="fgn", seed=None, levels=32, msc_lags=16,
              msc_window_log2=20)
 \end{lstlisting}
-Opens a stream; \code{method} is \code{"msc"}, \code{"fbm-sga"}, \code{"3spg"} or
-\code{"gaussian"}, and the other arguments are as above.
+Opens a stream. The argument \code{method} is \code{"msc"}, \code{"fbm-sga"},
+\code{"3spg"} or \code{"gaussian"}, and the other arguments are the same as in
+\code{testh.generate}. A stream \code{s} supports the following operations.
 \begin{args}\raggedright
 \argm{s.read(n)} returns the next \code{n} values as an array.
-\argm{next(s)} returns the next value; \code{for v in s} also works, and never ends
-  by itself.
+\argm{next(s)} returns the next value. A stream can also be used in a loop
+  \code{for v in s}, which does not terminate unless the program leaves it.
 \end{args}
 
 \begin{lstlisting}[language=Python]
 testh.estimate(method, x, *, signal="fgn", scale_min=2, scale_max=0, moment=1,
                ebp_levels=24, bandwidth=0.65, wavelet_moments=1, loglog=False)
 \end{lstlisting}
-Estimates $H$.
+Estimates $H$ from a sequence.
 \begin{args}\raggedright
 \argm{method} a name from Table~\ref{tab:est}.
-\argm{x} the sequence: a one-dimensional array, or anything NumPy can turn into one.
-\argm{signal} \code{"fgn"} if \code{x} is the noise, \code{"fbm"} if it is the path.
+\argm{x} the sequence, as a one-dimensional array or any object that NumPy can convert
+  into one.
+\argm{signal} \code{"fgn"} if \code{x} is the noise, or \code{"fbm"} if it is the path.
 \argm{scale\_min, scale\_max, bandwidth} the options
   \code{scale\_min\_log2}, \code{scale\_max\_log2} and \code{bandwidth\_exponent}.
 \argm{moment, ebp\_levels, wavelet\_moments} the options with the same names in C.
-\argm{loglog} whether to return the points and the line.
+\argm{loglog} specifies whether the points and the line are returned.
 \end{args}
 Returns a named tuple \code{Estimate} with the fields \code{h}, \code{se},
-\code{r2} and \code{loglog}. The last is \code{None}, or a named tuple
+\code{r2} and \code{loglog}. The field \code{loglog} is \code{None} or a named tuple
 \code{LogLog} with the arrays \code{x}, \code{y} and \code{weight} and the numbers
-\code{slope}, \code{intercept} and \code{r2}, with the meaning they have in C.
+\code{slope}, \code{intercept} and \code{r2}, which have the same meaning as in C.
 
 \begin{lstlisting}[language=Python]
 testh.generators()
 testh.stream_generators()
 testh.estimators()
 \end{lstlisting}
-Return lists of the names that \code{generate}, \code{Stream} and
-\code{estimate} accept.
+Return lists of the names accepted by \code{generate}, \code{Stream} and
+\code{estimate}, respectively.
 
 % ---------------------------------------------------------------------------
-\section{Reference: the process interface} \label{sec:process}
+\section{Process interface reference} \label{sec:process}
 
-This is the interface of the first versions of TestH. New programs should use
-\code{testh.h}. It remains for programs that print reports, read files of
-measurements, or already use it. A \code{proc\_Process} holds a sequence,
-optionally with the time of each value, and the sequence averaged at several
-scales.
+The process interface was introduced in the first versions of TestH. New programs
+should use \code{testh.h}. The process interface is maintained for programs that
+already use it, print reports or read files of measurements. The structure
+\code{proc\_Process} contains a sequence, optionally with the time of each value, and
+the averages of the sequence at several scales.
 
-Invalid arguments, and files that cannot be opened, end the program with a
-message. When memory runs out, functions that return a pointer return
-\code{NULL}, estimators return NaN, and the others leave the process as it was;
-\code{util\_MemHasFailed ()} (\code{util.h}) then returns 1.
+Invalid arguments and files that cannot be opened terminate the program with an error
+message. When memory is exhausted, the functions that return a pointer return
+\code{NULL}, the estimators return NaN, and the remaining functions leave the process
+unchanged. In these cases, \code{util\_MemHasFailed ()} (\code{util.h}) subsequently
+returns 1.
 
-The headers describe the remaining functions, which the ones below use:
-distributions (\code{dist.h}), statistics (\code{stat.h}), regression
-(\code{reg.h}), numerical functions (\code{func.h}), files and printing
-(\code{io.h}).
+The functions described below depend on other functions, which are documented in the
+corresponding headers. These headers cover distributions (\code{dist.h}), statistics
+(\code{stat.h}), regression (\code{reg.h}), numerical functions (\code{func.h}), and
+files and printing (\code{io.h}).
 
 % a prototype, and the paragraph after it indented
 \newcommand{\proto}[1]{\par\medskip\pagebreak[2]{\raggedright\ttfamily
@@ -879,22 +963,25 @@ distributions (\code{dist.h}), statistics (\code{stat.h}), regression
 
 \subsection{Settings: \code{io.h}, \code{rng.h}}
 
-\proto{TestHVerbosity} How much is printed: \code{TestH\_NONE}, \code{TestH\_LOW},
-  \code{TestH\_MEDIUM} (the default) or \code{TestH\_HIGH}.
+\proto{TestHVerbosity} Level of detail of the printed output, which is
+  \code{TestH\_NONE}, \code{TestH\_LOW}, \code{TestH\_MEDIUM} (the default) or
+  \code{TestH\_HIGH}.
 \proto{TestHPrintPlain, TestHPrintSep, TestHPrintHeader, TestHPrintMemCPU, TestHEstPrintH}
-  \code{ON} or \code{OFF}: only numbers, separator lines, headers of processes,
-  memory and time, the estimate itself.
-\proto{TestHEstWrToFile} \code{ON} makes \code{rs}, \code{vt}, \code{amt},
+  \code{ON} or \code{OFF}. These settings control, respectively, the output of numbers
+  only, separator lines, headers of processes, memory and time, and the estimate itself.
+\proto{TestHEstWrToFile} When set to \code{ON}, \code{rs}, \code{vt}, \code{amt},
   \code{higuchi}, \code{dfa} and \code{periodogram} write their points to a file
   named after the process and the method, for example \code{name.RS}.
-\proto{void rng\_Seed (uint64\_t seed)} Sets the seed. Without it, the seed is the environment
-  variable \code{TESTH\_SEED} or, if that is not set, comes from the clock.
+\proto{void rng\_Seed (uint64\_t seed)} Sets the seed. If this function is not called,
+  the seed is read from the environment variable \code{TESTH\_SEED} or, if that variable
+  is not set, obtained from the clock.
 
 \subsection{Generators: \code{gen.h}}
 
-All return a new process, to be freed with \code{proc\_DeleteProcess}. In all of
-them, \code{N} is the number of values, \code{h} the Hurst parameter and
-\code{sig} is \code{TestH\_fGn} for the noise or \code{TestH\_fBm} for the path.
+Every generator returns a new process, which must be released with
+\code{proc\_DeleteProcess}. In all functions, \code{N} is the number of values,
+\code{h} is the Hurst parameter, and \code{sig} is \code{TestH\_fGn} for the noise or
+\code{TestH\_fBm} for the path.
 
 \proto{gen\_Gaussian (int N, tosig sig)} White noise.
 \proto{gen\_AggRenewal (int N, double h, int ren, int xm, tosig sig)}
@@ -904,52 +991,56 @@ them, \code{N} is the number of values, \code{h} the Hurst parameter and
 \proto{gen\_SimpleSelfSimilarProcessGenerator (int N, double h, int scale\_no, tosig sig)}
   \code{3spg} with \code{scale\_no} levels.
 \proto{gen\_Hosking, gen\_Paxson, gen\_DaviesHart (int N, double h, tosig sig)}
-  The methods with these names.
+  \code{hosking}, \code{paxson} and \code{davies-harte}, respectively.
 \proto{gen\_ExternGen (int N, char *name, double (*gen\_func) (void), tosig sig)}
-  Values from your own function \code{gen\_func}. The process is marked as noise.
+  Values returned by the user-defined function \code{gen\_func}. The process is marked
+  as noise.
 \proto{gen\_ReadFile (const char *path, const char *name, tosig sig)}
-  The numbers in the text file \code{path}, separated by anything that is not
-  part of a number. Exponents are not supported, and the last line must end in a
-  newline.
+  Numbers read from the text file \code{path}, separated by any characters that are not
+  part of a number. Exponents are not supported, and the last line must end with a
+  newline character.
 \proto{gen\_ReadFileMatrix (const char *path, const char *name, tosig sig)}
-  An array with one process per column of the file.
+  Array with one process per column of the file.
 \proto{gen\_ReadFileTime (const char *path, const char *name, tosig sig, int mult)}
-  A process with times, from a file with a time and a value on each line. Times
+  Process with times, read from a file with a time and a value on each line. The times
   are multiplied by \code{mult}.
 
 \subsection{Processes and scales: \code{proc.h}}
 
 \proto{proc\_Process* proc\_CreateProcess (const char *n, double *p, double *t, int s, tosig sig)}
-  A process with a copy of the \code{s} values \code{p}, named \code{n}. \code{t}
-  holds their times, or is \code{NULL}.
+  Creates a process named \code{n} with a copy of the \code{s} values in \code{p}. The
+  argument \code{t} contains the times of the values, or is \code{NULL}.
 \proto{proc\_ScalesConfig* proc\_CreateScalesConfig (tos scl, int min, int max, int mov, ...)}
-  The scales. With \code{scl = TestH\_POW}, blocks of $\text{mov}^{\text{min}}$ to
-  $\text{mov}^{\text{max}}$ values; with \code{TestH\_INC}, of \code{min} to
-  \code{max} in steps of \code{mov}. No further arguments are used. When no process
-  uses it any more, free \code{conf->scales} and then \code{conf}.
+  Creates the configuration of the scales. With \code{scl = TestH\_POW}, the blocks have
+  $\text{mov}^{\text{min}}$ to $\text{mov}^{\text{max}}$ values. With \code{TestH\_INC},
+  they have \code{min} to \code{max} values, in steps of \code{mov}. No further arguments
+  are used. When no process uses the configuration, \code{conf->scales} and then
+  \code{conf} must be freed.
 \proto{void proc\_CreateScales (proc\_Process *pr, proc\_ScalesConfig *conf)}
-  Averages the process over blocks at each scale. Needed
-  before calling any estimator except \code{ebp}.
+  Averages the process over blocks at each scale. This function must be called before
+  any estimator except \code{ebp}.
 \proto{void proc\_CreateScalesTime (proc\_Process *pr, proc\_ScalesConfig *conf)}
-  The same with windows of time, for a process with times.
+  Performs the same operation with windows of time, for a process with times.
 \proto{void proc\_Aggregate (proc\_Process *pr, int m)}
   Replaces a process with times by its sums over windows of \code{m} units of time.
 \proto{void proc\_Normalize (proc\_Process *pr)}
-  Gives the values mean 0 and variance 1.
+  Normalises the values to mean 0 and variance 1.
 \proto{void proc\_FractionalGaussianNoise (proc\_Process *pr)}
-  Path to noise; \code{proc\_FractionalBrownianMotion} does the reverse.
+  Converts a path into noise. The function \code{proc\_FractionalBrownianMotion} performs
+  the inverse conversion.
 \proto{void proc\_PrintProcess (proc\_Process *pr)}
-  Prints a summary; \code{proc\_PrintScales} prints the values at each scale and
-  \code{proc\_PrintPoints (proc\_Points *pt)} those of \code{pr->points}.
+  Prints a summary of the process. The function \code{proc\_PrintScales} prints the values
+  at each scale, and \code{proc\_PrintPoints (proc\_Points *pt)} prints those of
+  \code{pr->points}.
 \proto{void proc\_DeleteScales (proc\_Process *pr)}
-  Removes the scales, so that others can be created.
-\proto{void proc\_DeleteProcess (proc\_Process *pr)} Frees the process.
+  Removes the scales, so that other scales can be created.
+\proto{void proc\_DeleteProcess (proc\_Process *pr)} Releases the process.
 
 \subsection{Estimators: \code{est.h}}
 
-Each takes a process, prints its report and returns the estimate as a
-\code{double}, NaN if there is none. The process must be noise, except for
-\code{est\_EmbeddedBranchingProcess}, which accepts both.
+Every estimator receives a process, prints a report and returns the estimate as a
+\code{double}, or NaN if no estimate is available. The process must be noise, except
+for \code{est\_EmbeddedBranchingProcess}, which accepts both types of sequence.
 
 \begin{center}
 \small\begin{tabular}{@{}ll@{}}
@@ -963,40 +1054,46 @@ Function & Method \\
 \code{est\_AutocorrelationFunction (proc\_Process *pr)} & \code{heaf} \\
 \code{est\_Higuchi (proc\_Process *pr)} & \code{higuchi} \\
 \code{est\_DetrendedFluctuationAnalysis (proc\_Process *pr)} & \code{dfa} \\
-\code{est\_Periodogram (proc\_Process *pr)} & \code{periodogram}; needs $2^k$ values \\
+\code{est\_Periodogram (proc\_Process *pr)} & \code{periodogram}; requires $2^k$ values \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-\subsection{Batteries and traffic: \code{batt.h}, \code{sim.h}}
+\subsection{Test batteries and traffic simulation: \code{batt.h}, \code{sim.h}}
 
 \proto{void batt\_Generator (gen g, int n, int sim, double h1, double h2, double inc, proc\_ScalesConfig *conf)}
   Prints the mean and standard deviation of the \code{rs} and \code{vt} estimates
   over \code{sim} processes of \code{n} values from generator \code{g}
-  (\code{TestH\_fBmSGA} and so on, see \code{gen.h}), for $H$ from \code{h1} to
-  \code{h2} in steps of \code{inc}.
+  (\code{TestH\_fBmSGA} and the other constants in \code{gen.h}), for $H$ from \code{h1}
+  to \code{h2} in steps of \code{inc}.
 \proto{void batt\_Process (proc\_Process *pr, proc\_ScalesConfig *conf)}
-  Prints both estimates for one process.
+  Prints the \code{rs} and \code{vt} estimates for one process.
 \proto{proc\_Process* sim\_NetworkTraffic (gen g, int n, double h, int B, double L, int Imin, const char *pkts)}
   Simulates \code{n} packets on a link of bandwidth \code{B} and mean load
-  \code{L}. Sizes are drawn from the file \code{pkts}, and the gaps, at least
-  \code{Imin}, follow generator \code{g}.
+  \code{L}. The packet sizes are drawn from the file \code{pkts}, and the intervals
+  between packets, which are at least \code{Imin}, follow the generator \code{g}.
 
 % ---------------------------------------------------------------------------
 \section{Known limitations}
 
+The current version of the library has the following limitations.
+
 \begin{itemize}
 \item Only streams can be used from several threads.
-\item \code{paxson} is periodic, so below about 4096 values its correlation is
-  lower than that of fGn.
-\item \code{rs} has no correction for small samples and is biased for $H$ far
-  from 0.7.
-\item \code{periodogram} always uses the lowest 2\% of the frequencies and the
-  first $2^k$ values. It returns 0.5 for a constant sequence.
-\item The standard error of \code{wavelet} is about 15\% too small at $H = 0.8$.
+\item The sequences of \code{paxson} are periodic, and therefore their correlation is
+  lower than that of fGn for lengths below approximately 4096 values.
+\item The estimator \code{rs} has no correction for small samples and is biased for
+  values of $H$ far from 0.7.
+\item The estimator \code{periodogram} always uses the lowest 2\% of the frequencies and
+  the first $2^k$ values. It returns 0.5 for a constant sequence.
+\item The standard error of \code{wavelet} is underestimated by approximately 15\% at
+  $H = 0.8$.
 \end{itemize}
 
-TestH is distributed under the MIT licence.
+\section*{Licence}
+
+TestH is distributed under the MIT licence. The text of the licence is included in the
+file \code{LICENSE}.
 
 \bibliographystyle{plainnat}
 \bibliography{references}

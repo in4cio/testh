@@ -1,5 +1,5 @@
-"""The points behind a variance-time estimate. Prints the same as loglog.c.
-To plot them: plt.plot(f.x, f.y, "o")."""
+"""Prints the points of a variance-time estimate. The output is the same as that
+of loglog.c."""
 import testh
 
 x = testh.generate("davies-harte", 0.7, 65536, seed=1)

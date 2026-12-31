@@ -1,7 +1,7 @@
 /*
  * Generates one series with each generator, at H = 0.7, and estimates H with
  * the Whittle estimator, which assumes fGn at every scale, and with local
- * Whittle, which only looks at the low frequencies. The two differ for the
+ * Whittle, which uses only the low frequencies. The two differ for the
  * generators that follow fGn only over long times.
  */
 #include <stdio.h>
