@@ -125,7 +125,9 @@ def generate(
     seed : 64-bit seed. The same seed always gives the same series. If
         omitted a random seed is drawn.
     renewal_sources : number of on/off sources (``renewal``).
-    levels : levels of ``fbm-sga`` (a power of two) and ``3spg``.
+    levels : levels of ``fbm-sga`` (a power of two) and ``3spg``, at most 32.
+        The correlation covers 2**levels values. 0 (the default) chooses
+        enough levels to cover ``n`` values, and at least 16.
     phi, theta : AR(1) and MA(1) coefficients of ``arfima``; d = h - 1/2.
     msc_lags : number of single past values ``msc`` conditions on (1..64).
     msc_window_log2 : ``msc`` block summaries cover the last 2**w values,
@@ -162,7 +164,8 @@ class Stream:
     h, signal, seed, msc_lags : as in :func:`generate`.
     levels : levels of ``fbm-sga`` (a power of two) and ``3spg``, at most 32.
         ``fbm-sga`` starts afresh, independent of the past, every 2**levels
-        values. The default is 32; :func:`generate` uses 16.
+        values. The default is 32. It cannot be 0, because a stream has no
+        length from which to choose the levels.
     msc_window_log2 : ``msc`` looks back over the last 2**w values, which it
         keeps in memory (8 MB for the default, 20). Beyond them its
         correlation decays much faster than that of fGn. It cannot be 0, the whole past.

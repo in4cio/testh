@@ -56,8 +56,8 @@ the output of
 
     tools/run_aggregation_long.sh build/testh_aggregation > docs/aggregation/aggregation-long.csv
 
-`testh_aggregation` sets the levels of fbm-sga and 3spg so that their tree
-covers the series; for 65,536 values this is the default.
+By default, the library chooses the levels of fbm-sga and 3spg so that their
+tree covers the series (32 and 20 here, 16 for 65,536 values).
 
 - **msc**: whittle reads low at small H and large m, down to -0.026 at H = 0.1
   and m = 1024, which is the largest whittle bias of msc over both files

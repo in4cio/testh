@@ -136,6 +136,18 @@ def test_stream_matches_generate(method, signal):
     assert np.array_equal(np.concatenate(got), x)
 
 
+@pytest.mark.parametrize("method, levels", [("fbm-sga", 32), ("3spg", 17)])
+def test_levels_are_chosen_from_the_length(method, levels):
+    def gen(n, **opts):
+        return testh.generate(method, 0.8, n, seed=3, **opts)
+
+    assert np.array_equal(gen(65536), gen(65536, levels=16))
+    assert np.array_equal(gen(65537), gen(65537, levels=levels))
+    assert not np.array_equal(gen(65537), gen(65537, levels=16))
+    with pytest.raises(ValueError):
+        testh.Stream(method, 0.8, levels=0)
+
+
 def test_stream_iterates_and_checks_arguments():
     assert testh.stream_generators() == ["gaussian", "fbm-sga", "3spg", "msc"]
     first = [v for v, _ in zip(testh.Stream("msc", 0.3, seed=2), range(5))]

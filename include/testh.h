@@ -78,7 +78,9 @@ typedef enum {
 typedef struct {
 	int renewal_sources;       /* TH_GEN_RENEWAL: number of on/off sources */
 	int levels;                /* TH_GEN_FBM_SGA (power of two) and TH_GEN_3SPG,
-	                            * at most 32 */
+	                            * at most 32; the correlation covers 2^levels
+	                            * values. 0 chooses the levels from the length:
+	                            * enough to cover the series, at least 16 */
 	double arfima_phi;         /* TH_GEN_ARFIMA: AR(1) coefficient, |phi| < 1;
 	                            * the burn-in makes phi^steps < 1e-12, with at
 	                            * most 10^6 steps (reached for |phi| > 0.99997) */
@@ -138,8 +140,8 @@ typedef struct {
 	                            * (weighted); NaN if y is constant */
 } th_loglog;
 
-/* Defaults: 1000 sources, 16 levels, phi = theta = 0 (pure fractional
- * noise), MSC with q = 16 and the whole past. */
+/* Defaults: 1000 sources, levels chosen from the length, phi = theta = 0 (pure
+ * fractional noise), MSC with q = 16 and the whole past. */
 th_gen_options th_gen_default_options (void);
 
 /* Defaults: blocks 2^2 .. automatic, moment 1, 24 EBP levels. */
@@ -169,7 +171,8 @@ int th_generator_can_stream (th_generator g);
  * past, every 2^levels values. TH_GEN_MSC keeps the window in memory (8 MB by
  * default) and converges to a stationary process whose correlation beyond the
  * window decays much faster than that of fGn; a stream cannot cover the whole
- * past, so msc_window_log2 = 0 returns TH_EINVAL.
+ * past, so msc_window_log2 = 0 returns TH_EINVAL. So does levels = 0 for
+ * TH_GEN_FBM_SGA and TH_GEN_3SPG, since a stream has no length to choose from.
  */
 th_gen_options th_stream_default_options (void);
 

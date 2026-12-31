@@ -11,6 +11,33 @@
 
 static double x[1 << 16], y[1 << 16];
 
+/* by default the levels of fbm-sga and 3spg are chosen from the length, and
+ * levels that the caller sets are kept */
+static void check_auto_levels (void)
+{
+	const struct { th_generator g; size_t n; int levels; } c[] = {
+		{ TH_GEN_FBM_SGA, 1000, 16 }, { TH_GEN_3SPG, 1000, 16 },
+		{ TH_GEN_FBM_SGA, 65536, 16 }, { TH_GEN_3SPG, 65536, 16 },
+		{ TH_GEN_FBM_SGA, 65537, 32 }, { TH_GEN_3SPG, 65537, 17 },
+		{ TH_GEN_FBM_SGA, 131073, 32 }, { TH_GEN_3SPG, 131073, 18 },
+	};
+	static double a[131073], b[131073];
+	size_t i;
+	for (i=0; i<sizeof c / sizeof c[0]; i++) {
+		th_gen_options o = th_gen_default_options ();
+		CHECK (o.levels == 0);
+		CHECK (th_generate (c[i].g, 0.8, c[i].n, TH_FGN, 3, NULL, a) == TH_OK);
+		o.levels = c[i].levels;
+		CHECK (th_generate (c[i].g, 0.8, c[i].n, TH_FGN, 3, &o, b) == TH_OK);
+		CHECK (memcmp (a, b, c[i].n * sizeof (double)) == 0);
+		if (c[i].n > 65536) {
+			o.levels = 16;
+			CHECK (th_generate (c[i].g, 0.8, c[i].n, TH_FGN, 3, &o, b) == TH_OK);
+			CHECK (memcmp (a, b, c[i].n * sizeof (double)) != 0);
+		}
+	}
+}
+
 int main (void)
 {
 	th_result r;
@@ -177,6 +204,10 @@ int main (void)
 	go = th_gen_default_options ();
 	go.levels = 12;
 	CHECK (th_generate (TH_GEN_FBM_SGA, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
+	go.levels = -1;
+	CHECK (th_generate (TH_GEN_FBM_SGA, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
+	CHECK (th_generate (TH_GEN_3SPG, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);
+	check_auto_levels ();
 	go = th_gen_default_options ();
 	go.msc_lags = 0;
 	CHECK (th_generate (TH_GEN_MSC, 0.7, 100, TH_FGN, 1, &go, x) == TH_EINVAL);

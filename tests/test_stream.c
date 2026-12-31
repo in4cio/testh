@@ -63,9 +63,11 @@ int main (void)
 		CHECK (memcmp (y, z, 5 * sizeof (double)) == 0);
 	}
 
-	/* the stream defaults change nothing until the shorter memory of
-	 * th_generate's defaults, or the window, is reached */
-	CHECK (th_generate (TH_GEN_FBM_SGA, 0.8, N, TH_FGN, 4, NULL, x) == TH_OK);
+	/* fewer levels, or a window, change nothing until the memory they give is
+	 * exceeded */
+	o = th_gen_default_options ();
+	o.levels = 16;
+	CHECK (th_generate (TH_GEN_FBM_SGA, 0.8, N, TH_FGN, 4, &o, x) == TH_OK);
 	CHECK (th_stream_open (&s, TH_GEN_FBM_SGA, 0.8, TH_FGN, 4, NULL) == TH_OK);
 	CHECK (th_stream_next (s, y, N) == TH_OK);
 	th_stream_close (s);
@@ -97,6 +99,15 @@ int main (void)
 	CHECK (th_stream_open (&s, TH_GEN_FBM_SGA, 0.7, TH_FGN, 1, &o) == TH_EINVAL);
 	o.levels = 33;
 	CHECK (th_stream_open (&s, TH_GEN_3SPG, 0.7, TH_FGN, 1, &o) == TH_EINVAL);
+	/* levels chosen from the length: refused only where levels are used */
+	o.levels = 0;
+	for (g=0; g<4; g++) {
+		th_status want = gens[g] == TH_GEN_FBM_SGA || gens[g] == TH_GEN_3SPG ?
+			TH_EINVAL : TH_OK;
+		CHECK (th_stream_open (&s, gens[g], 0.7, TH_FGN, 1, &o) == want);
+		CHECK ((s != NULL) == (want == TH_OK));
+		th_stream_close (s);
+	}
 	CHECK (th_stream_next (NULL, x, 1) == TH_EINVAL);
 	CHECK (th_stream_open (&s, TH_GEN_MSC, 0.7, TH_FGN, 1, NULL) == TH_OK);
 	CHECK (th_stream_next (s, NULL, 1) == TH_EINVAL);

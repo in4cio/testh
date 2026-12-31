@@ -88,12 +88,13 @@ A stream gives the same values as `th_generate` with the same seed and options,
 however it is split into calls. Each stream has its own random numbers, so
 several can be open at once, also in different threads.
 
-With `NULL` options a stream uses `th_stream_default_options ()`, which remembers
-more than the defaults of `th_generate` in one case and less in the other:
+With `NULL` options a stream uses `th_stream_default_options ()`, which differs
+from the defaults of `th_generate` because the length is unknown:
 
-- `TH_GEN_FBM_SGA` and `TH_GEN_3SPG` use 32 levels, the most they accept, instead
-  of 16. fBm-SGA starts afresh, independent of the past, every 2^levels values:
-  about 4.3 billion instead of 65,536.
+- `TH_GEN_FBM_SGA` and `TH_GEN_3SPG` use 32 levels, the most they accept.
+  `th_generate` chooses the levels from the length instead, so that they cover
+  the series. fBm-SGA starts afresh, independent of the past, every 2^levels
+  values, about 4.3 billion here. 0 levels, the choice from the length, is refused.
 - `TH_GEN_MSC` looks back over the last 2^20 values instead of the whole past. It
   keeps them in memory (8 MB), and beyond them its correlation decays much faster
   than that of fGn, so choose a window several times longer than the scales of
