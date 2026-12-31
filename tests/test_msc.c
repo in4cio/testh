@@ -65,14 +65,14 @@ static double Cov (const double *A, size_t n, size_t s, size_t t)
 	return c;
 }
 
-/* variance of X_0 + ... + X_{m-1} divided by its value for fGn, m^2H */
-static double SumRatio (const double *A, size_t n, size_t m, double h)
+/* variance of X_a + ... + X_{a+m-1} divided by its value for fGn, m^2H */
+static double SumRatio (const double *A, size_t n, size_t a, size_t m, double h)
 {
 	double v = 0.0;
 	size_t j, t;
 	for (j=0; j<n; j++) {
 		double s = 0.0;
-		for (t=0; t<m; t++)
+		for (t=a; t<a+m; t++)
 			s += A[t * n + j];
 		v += s * s;
 	}
@@ -83,10 +83,10 @@ static double SumRatio (const double *A, size_t n, size_t m, double h)
  * dense matrices in NumPy. */
 static void ExactMoments (void)
 {
-	static const struct { double h, vmin, vmax, s64, s256; } ref[] = {
-		{ 0.1, 1.0,      1.003944, 1.334541, 1.521728 },
-		{ 0.3, 1.0,      1.000915, 1.152986, 1.205389 },
-		{ 0.8, 0.995515, 1.0,      0.935433, 0.908115 }
+	static const struct { double h, vmin, vmax, s64, last64, s256; } ref[] = {
+		{ 0.1, 1.0,      1.003944, 1.334541, 1.093601, 1.521728 },
+		{ 0.3, 1.0,      1.000915, 1.152986, 1.024028, 1.205389 },
+		{ 0.8, 0.995515, 1.0,      0.935433, 0.994692, 0.908115 }
 	};
 	enum { M = 256 };
 	size_t s, t;
@@ -106,8 +106,10 @@ static void ExactMoments (void)
 		}
 		CHECK_NEAR (vmin, ref[i].vmin, 1e-6);
 		CHECK_NEAR (vmax, ref[i].vmax, 1e-6);
-		CHECK_NEAR (SumRatio (A, M, 64, h), ref[i].s64, 1e-6);
-		CHECK_NEAR (SumRatio (A, M, 256, h), ref[i].s256, 1e-6);
+		CHECK_NEAR (SumRatio (A, M, 0, 64, h), ref[i].s64, 1e-6);
+		/* sums that begin later are closer to fGn */
+		CHECK_NEAR (SumRatio (A, M, M - 64, 64, h), ref[i].last64, 1e-6);
+		CHECK_NEAR (SumRatio (A, M, 0, 256, h), ref[i].s256, 1e-6);
 
 		if (h == 0.8) {
 			/* the step at which the first block enters */
