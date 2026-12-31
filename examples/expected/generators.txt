@@ -1,0 +1,11 @@
+generator      whittle  local-whittle
+gaussian         0.502          0.475
+renewal          0.647          0.921
+fbm-sga          0.635          0.688
+3spg             0.724          0.770
+hosking          0.702          0.678
+paxson           0.704          0.667
+davies-harte     0.693          0.676
+cholesky         0.686          0.629
+arfima           0.858          0.784
+msc              0.686          0.629

@@ -32,3 +32,7 @@ bin/
 src/obj/
 __pycache__/
 *.pyc
+
+# The user manual: only the sources and the copy at the top are kept
+userManual/userManual.*
+!userManual/userManual.tex

@@ -1,33 +1,22 @@
-# This makefile is used to generate the TestH API documentation.
-# The documentation currently in use is cldoc.
-# Quick guide about code documentation in cldoc here: http://jessevdk.github.io/cldoc/documenting.html
-# The documentation is generated using only the header files.
-# Options:
-# make clean -> remove the documentation files
-# make run -> generates the documentation
+# Shortcuts for the CMake commands in the README and for the user manual.
+BUILD ?= build
 
-HEADERS = $(wildcard ./include/*.h)
-OUTPUTDIR = ./documentation
+all:
+	cmake -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Release
+	cmake --build $(BUILD)
 
-OBJECTS = ${SOURCES:.c=.o}
-CXXFLAGS = 
+check: all
+	ctest --test-dir $(BUILD) --output-on-failure
 
-COMMON_DOC_FLAGS = --report --merge docs --output $(OUTPUTDIR) $(HEADERS)
-
-make:
-	@echo "\nThis makefile is used to generate the TestH API documentation using the CLDOC documentation generator";
-	@echo "Use the following options:";
-	@echo "make clean -> to remove the generated documentation files";
-	@echo "make run -> to generate the API documentation";
-	@echo "\nTake a look at http://jessevdk.github.io/cldoc/documenting.html for more information on CLDOC\n";
-
+# needs LaTeX with latexmk
+manual:
+	cd userManual && latexmk -pdf userManual.tex
+	cp userManual/userManual.pdf userManual.pdf
 
 clean:
-	rm -f ./documentation/*.html
-	rm -f ./documentation/*.json
-	rm -f ./documentation/xml/*.xml
+	rm -rf $(BUILD)
+	cd userManual && rm -f userManual.aux userManual.bbl userManual.blg \
+		userManual.fdb_latexmk userManual.fls userManual.log userManual.out \
+		userManual.pdf userManual.toc
 
-
-run:
-	@echo "Generating documentation..."; \
-	cldoc generate $(CXXFLAGS) -- $(COMMON_DOC_FLAGS)
+.PHONY: all check manual clean

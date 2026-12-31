@@ -27,7 +27,7 @@ Source = "https://github.com/in4cio/testh"
 minimum-version = "0.11"
 wheel.packages = ["python/testh"]
 cmake.build-type = "Release"
-sdist.exclude = ["build*", "documentation", ".github"]
+sdist.exclude = ["build*", "userManual*", ".github"]
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]
