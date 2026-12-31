@@ -1,7 +1,7 @@
 /*
  * Generates 4096 values of fractional Gaussian noise with H = 0.8 and
- * estimates H with every estimator. Each prints its estimate and, where it
- * has them, its standard error and the R^2 of its log-log fit.
+ * estimates H with every estimator. For each one, prints the estimate and,
+ * if available, the standard error and the R^2 of the log-log fit.
  */
 #include <math.h>
 #include <stdio.h>

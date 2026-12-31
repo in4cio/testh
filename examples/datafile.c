@@ -4,10 +4,10 @@
  *   datafile [FILE] [OCTAVES]
  *
  * The file has one number per line; lines that start with # are comments. The
- * default is data/traffic.txt, made-up traffic in kilobytes per 10 ms.
+ * default is data/traffic.txt, simulated traffic in kilobytes per 10 ms.
  * The wavelet estimator runs with its first octave, the log2 of the smallest
- * scale, from 1 to OCTAVES (5 by default). Pick the one from which the estimate
- * stops changing: the scales below it have short-range effects.
+ * scale, from 1 to OCTAVES (5 by default). The octave from which the estimate is
+ * stable should be selected, since smaller scales have short-range effects.
  */
 #include <stdio.h>
 #include <stdlib.h>

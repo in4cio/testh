@@ -1,4 +1,4 @@
-# Made-up traffic for the datafile example: kilobytes per 10 ms, 4096 values.
+# Simulated traffic for the datafile example: kilobytes per 10 ms, 4096 values.
 # ARFIMA(1, d, 0) with H = 0.8 and phi = 0.5, scaled to mean 120.
 85.3
 98.4

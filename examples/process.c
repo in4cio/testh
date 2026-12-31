@@ -1,6 +1,6 @@
 /*
- * The older process interface (proc.h, gen.h, est.h), which prints what it
- * does. Generates a path of fractional Brownian motion, takes its increments,
+ * Uses the process interface (proc.h, gen.h, est.h), which prints reports
+ * during execution. Generates a path of fractional Brownian motion, takes its increments,
  * aggregates them at blocks of 2^7 to 2^11 values, and estimates H.
  */
 #include <stdio.h>

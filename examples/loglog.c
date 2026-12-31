@@ -1,7 +1,7 @@
 /*
- * The points behind a variance-time estimate, ready to plot: the log of the
- * block size and the log of the variance of the block means. The line fitted
- * to them has slope 2H - 2.
+ * Prints the points of a variance-time estimate, which are the logarithm of
+ * the block size and the logarithm of the variance of the block means. The
+ * line fitted to them has slope 2H - 2.
  */
 #include <stdio.h>
 #include <stdlib.h>
