@@ -667,8 +667,9 @@ parameter and when its value should be changed.
 \item[Levels] (\code{levels}) This parameter applies to \code{fbm-sga}, for which it
   must be a power of two, and to \code{3spg}. The correlation of \code{fbm-sga}
   extends over $2^{\text{levels}}$ values, and therefore at least $\log_2 n$ levels
-  should be used. The default value of 16 covers 65,536 values, and a value of 32
-  covers any practical length.
+  should be used. The default value of 0 selects the smallest number of levels that
+  covers the length of the sequence, with a minimum of 16. A stream has no defined
+  length and uses 32 levels by default, which cover approximately 4.3 billion values.
 \item[Lags and window of \code{msc}] (\code{msc\_lags}, \code{msc\_window\_log2})
   A larger number of lags approximates the covariance of fGn at short lags more
   closely, with a proportional increase in execution time. A stream stores $2^w$
@@ -767,7 +768,8 @@ The following table describes the fields of the structure.
 Field of \code{th\_gen\_options} & Type & Default & Range & Used by \\
 \midrule
 \code{renewal\_sources} & \code{int} & 1000 & $\ge 1$ & \code{renewal}: number of sources \\
-\code{levels} & \code{int} & 16 & 1--32, 2--32 & \code{fbm-sga} (a power of two), \code{3spg}: levels \\
+\code{levels} & \code{int} & 0 & 1--32, 2--32 & \code{fbm-sga} (a power of two), \code{3spg}: levels;
+  0 selects them from the length \\
 \code{arfima\_phi} & \code{double} & 0 & $(-1, 1)$ & \code{arfima}: autoregressive coefficient \\
 \code{arfima\_theta} & \code{double} & 0 & $(-1, 1)$ & \code{arfima}: moving-average coefficient \\
 \code{msc\_lags} & \code{int} & 16 & 1--64 & \code{msc}: number of most recent values used individually \\
@@ -816,7 +818,8 @@ Returns the default options of a stream, which are those of
 \code{msc\_window\_log2 = 20}. In a stream, \code{fbm-sga} restarts every
 $2^{\text{levels}}$ values, independently of the previous values. The correlation of
 \code{msc} decays much faster than that of fGn beyond its window
-(Section~\ref{sec:parameters}), which cannot be 0 in a stream.
+(Section~\ref{sec:parameters}). In a stream, neither the window nor the number of
+levels can be 0.
 
 \begin{lstlisting}[language=C]
 int th_generator_can_stream (th_generator g);
@@ -941,7 +944,7 @@ range of the generator and when the sequence is too short. The exception
 
 \begin{lstlisting}[language=Python]
 testh.generate(method, h, n, *, signal="fgn", seed=None, renewal_sources=1000,
-               levels=16, phi=0.0, theta=0.0, msc_lags=16, msc_window_log2=0)
+               levels=0, phi=0.0, theta=0.0, msc_lags=16, msc_window_log2=0)
 \end{lstlisting}
 Returns a generated sequence as a NumPy array of \code{n} values.
 \begin{args}\raggedright

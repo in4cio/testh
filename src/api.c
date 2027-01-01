@@ -56,7 +56,7 @@ th_gen_options th_gen_default_options (void)
 {
 	th_gen_options o;
 	o.renewal_sources = 1000;
-	o.levels = 16;
+	o.levels = 0;
 	o.arfima_phi = 0.0;
 	o.arfima_theta = 0.0;
 	o.msc_lags = 16;
@@ -200,6 +200,17 @@ static int th_IsPowerOfTwo (int v)
 	return v > 0 && (v & (v - 1)) == 0;
 }
 
+/* The levels of fbm-sga and 3spg for a series of n values when the caller does
+ * not set them: the fewest that cover the series, 2^levels >= n, but at least
+ * 16, and a power of two for fbm-sga. */
+static int th_AutoLevels (th_generator g, size_t n)
+{
+	int levels = 16;
+	while (levels < SEQ_MAX_LEVELS && ((uint64_t) 1 << levels) < n)
+		levels = g == TH_GEN_FBM_SGA ? 2 * levels : levels + 1;
+	return levels;
+}
+
 th_status th_check_generator (th_generator g, double h, size_t n,
 	th_signal sig, const th_gen_options *opts)
 {
@@ -250,6 +261,8 @@ th_status th_generate (th_generator g, double h, size_t n, th_signal sig,
 
 	if (out == NULL || n == 0 || n > TH_MAX_N)
 		return n > TH_MAX_N ? TH_ESHORT : TH_EINVAL;
+	if (o.levels == 0)
+		o.levels = th_AutoLevels (g, n);
 	th_status check = th_check_generator (g, h, n, sig, &o);
 	if (check != TH_OK)
 		return check;

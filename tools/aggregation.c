@@ -87,15 +87,9 @@ int main (int argc, char **argv)
 		return 1;
 	}
 
-	/* The dyadic tree of fbm-sga and 3spg must cover the series: 2^levels >= n.
-	 * The default, 16, covers 65,536 values; fbm-sga needs a power of two. */
-	th_gen_options opts = th_gen_default_options ();
-	while (opts.levels < 32 && ((size_t) 1 << opts.levels) < n)
-		opts.levels = g == TH_GEN_FBM_SGA ? 2 * opts.levels : opts.levels + 1;
-
 	for (r=0; r<reps; r++) {
 		th_status st = th_generate ((th_generator) g, h, n, TH_FGN,
-			seed + (unsigned long long) r, &opts, x);
+			seed + (unsigned long long) r, NULL, x);
 		if (st != TH_OK) {
 			fprintf (stderr, "generate: %s\n", th_status_message (st));
 			return 1;
